@@ -358,7 +358,7 @@ pub(crate) fn eps_update_metrics(ps: &mut Rect, clip: &mut Rect, ms: &mut Rect) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::fixtures::{behavior_with, square_two_triangles};
+    use crate::fixtures::{behavior_with, square_two_triangles};
 
     fn page_and_clip() -> (Rect, Rect) {
         (

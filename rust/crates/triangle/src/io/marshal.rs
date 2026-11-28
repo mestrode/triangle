@@ -1060,13 +1060,7 @@ pub(crate) fn file_write_eps(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::fixtures::{behavior_with, core_mesh, square_two_triangles, three_points};
-    use crate::options::Options;
-
-    /// The plain assembled Behavior (the io/arrays.rs test precedent).
-    fn behavior() -> Behavior {
-        Options::new().validate().expect("validate")
-    }
+    use crate::fixtures::{behavior, behavior_with, core_mesh, square_two_triangles, three_points};
 
     #[test]
     fn write_nodes_marshals_and_numbers_over_the_marks() {

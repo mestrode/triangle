@@ -1906,12 +1906,8 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::*;
+    use crate::fixtures::behavior_default_form as behavior;
     use crate::mesh::Mesh;
-    use crate::options::Behavior;
-
-    fn behavior() -> Behavior {
-        Behavior::default_form()
-    }
 
     fn test_mesh() -> Mesh {
         Mesh::new(&behavior(), 16, 2, 0, 0).expect("oom in tests")

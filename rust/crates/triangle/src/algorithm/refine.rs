@@ -657,32 +657,8 @@ mod tests {
     use super::*;
     use crate::algorithm::delaunay::delaunay;
     use crate::algorithm::transform::insert_subseg;
+    use crate::fixtures::{behavior_a, behavior_q};
     use crate::mesh::slots::DEAD_VERTEX;
-
-    /// -q MINANGLE through behavior_update, exactly like algorithm/algorithm/quality.rs's
-    /// fixture helper; the goodangle the lens and angle gates read.
-    fn behavior_q(minangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.update_derived_fields();
-        b
-    }
-
-    /// -q -a MAXAREA (fixedarea): splittriangle's area branch, which is
-    /// findcircumcenter in both feature shapes.
-    fn behavior_a(maxarea: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            fixedarea: true,
-            ..Behavior::default_form()
-        };
-        b.maxarea = maxarea;
-        b.update_derived_fields();
-        b
-    }
 
     /// mesh_dim 2 like every stage-1 fixture; no extras.
     fn mesh(b: &Behavior) -> Mesh {

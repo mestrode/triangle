@@ -1070,18 +1070,8 @@ pub(crate) fn undo_vertex(m: &mut Mesh, b: &Behavior) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{behavior_poly as behavior, behavior_poly_q as behavior_q};
     use crate::mesh::slots::DEAD_VERTEX;
-
-    /// The Behavior for the test at hand, composed exactly like the
-    /// algorithm/algorithm/locate.rs/mesh/mesh/util.rs test helpers (Behavior::default_form() plus the
-    /// fields the case needs, mirroring the C tests' hand-filled structs).
-    fn behavior(poly: bool) -> Behavior {
-        Behavior {
-            poly,
-            usesegments: poly,
-            ..Behavior::default_form()
-        }
-    }
 
     /// mesh_dim 2 like every stage-1 test; nextras/eextras per case.
     fn mesh(poly: bool, nextras: i32, eextras: i32) -> Mesh {
@@ -1505,17 +1495,6 @@ mod tests {
                 assert_ne!(m.apex(h), center, "center must be gone from apex");
             }
         }
-    }
-
-    /// A behavior mirroring C's '-pq20' quality flows (the lens and
-    /// angle thresholds need the derived goodangle), computed through
-    /// the landed behavior_update exactly like a parsed command line.
-    fn behavior_q(poly: bool, minangle: f64) -> Behavior {
-        let mut b = behavior(poly);
-        b.quality = true;
-        b.minangle = minangle;
-        b.update_derived_fields();
-        b
     }
 
     /// The #28 restoration, triangle.c:3302-3307: inserting a vertex

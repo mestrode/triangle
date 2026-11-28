@@ -1810,29 +1810,9 @@ pub(crate) fn carve_holes(
 mod tests {
     use super::*;
     use crate::algorithm::delaunay::delaunay;
+    use crate::fixtures::behavior_poly as behavior;
     use crate::input::Hole;
     use crate::mesh::handles::NULL_ROW;
-
-    /// The Behavior for the test at hand, composed exactly like the
-    /// landed modules' test helpers.
-    fn behavior(poly: bool) -> Behavior {
-        Behavior {
-            poly,
-            usesegments: poly,
-            ..Behavior::default_form()
-        }
-    }
-
-    /// A Behavior the -r reconstruct path runs under: refine implies
-    /// usesegments even without -p (the raw delaunay rows must carry
-    /// the subseg slots reconstruct's vertex-stack pun borrows).
-    fn behavior_refine() -> Behavior {
-        Behavior {
-            refine: true,
-            usesegments: true,
-            ..Behavior::default_form()
-        }
-    }
 
     /// A vertex row with real coordinates (the fan-builder pattern of
     /// the landed tests; vx ids start at 1, D1).

@@ -755,29 +755,9 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::behavior_init as behavior;
     use crate::mesh::handles::Otri;
     use crate::mesh::slots::{HalfWord, TriShape};
-
-    /// Test-assembled Behavior with exactly the fields the geometry
-    /// reads; mirrors the direct C call shapes of the landed init rows.
-    fn behavior(
-        poly: bool,
-        order: i32,
-        usesegments: bool,
-        vararea: bool,
-        regionattrib: bool,
-        neighbors: bool,
-    ) -> Behavior {
-        Behavior {
-            poly,
-            order,
-            usesegments,
-            vararea,
-            regionattrib,
-            neighbors,
-            ..Behavior::default_form()
-        }
-    }
 
     fn mesh(
         poly: bool,

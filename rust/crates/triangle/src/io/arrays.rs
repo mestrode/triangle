@@ -121,18 +121,7 @@ pub(crate) fn transfer_nodes(
 mod tests {
     use super::*;
     use crate::error::Error;
-    use crate::io::fixtures::{core_mesh, three_points};
-    use crate::options::Options;
-
-    fn behavior() -> Behavior {
-        Options::new().validate().expect("validate")
-    }
-
-    fn weighted_behavior() -> Behavior {
-        let mut opts = Options::new();
-        opts.weighted();
-        opts.validate().expect("validate")
-    }
+    use crate::fixtures::{behavior, core_mesh, three_points, weighted_behavior};
 
     #[test]
     fn three_point_load_pins_the_c_shape() {

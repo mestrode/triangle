@@ -688,19 +688,8 @@ pub(crate) fn quality_statistics(m: &mut Mesh, b: &Behavior, q: &mut Quality) {
 mod tests {
     use super::*;
     use crate::algorithm::delaunay::delaunay;
+    use crate::fixtures::{behavior_q, behavior_y};
     use crate::mesh::handles::decode;
-
-    /// A hand-usable Behavior: C's parsecommandline defaults plus the
-    /// given minangle (which behavior_update turns into goodangle).
-    fn behavior_q(minangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.update_derived_fields();
-        b
-    }
 
     /// mesh_dim 2 like every stage-1 test; no extras.
     fn mesh(b: &Behavior) -> Mesh {
@@ -808,14 +797,6 @@ mod tests {
         };
         crate::algorithm::transform::insert_subseg(m, &b, shared, 0).expect("insertsubseg");
         m.tri_subseg(shared)
-    }
-
-    /// A behavior with minangle (through behavior_update's derived
-    /// goodangle) and the given nobisect, the -Y semantics gate.
-    fn behavior_y(minangle: f64, nobisect: i32) -> Behavior {
-        let mut b = behavior_q(minangle);
-        b.nobisect = nobisect;
-        b
     }
 
     #[test]
