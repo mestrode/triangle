@@ -369,7 +369,7 @@ pub(crate) fn split_triangle(m: &mut Mesh, b: &Behavior, badtri: u32) -> Result<
                 // (D26), and the Oom of the deletevertex inside
                 // routes through From<Oom> for Error (D26's rung-2
                 // shape).
-                let (xi_v, eta_v) = crate::acute::find_new_sp_location(
+                let (xi_v, eta_v) = crate::acute::steiner::find_new_sp_location(
                     m, b, borg, bdest, bapex, newvertex, true, badotri,
                 )
                 .map_err(Error::from)?;
@@ -1138,7 +1138,7 @@ mod tests {
         // findNewSPLocation (triangle.c:7437), live since stage-1
         // acute C (#43). The REALLY BAD triangle ((0,0), (2,0),
         // (1,0.1)) has orientation 213, so the Ungor off-center
-        // prelude picks the same off-center point the acute.rs
+        // prelude picks the same off-center point the acute/steiner.rs
         // family test pins, the row stays allocated through the
         // call, and the insertion splits the lone hull triangle.
         let b = behavior_q(20.0);
