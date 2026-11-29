@@ -242,5 +242,9 @@ tools/oracle/stub_candidate.py   injected-divergence stub (harness validation)
 tools/oracle/run-harness.sh      single entry point (the documented command)
 tools/oracle/bench.py             performance-gate benchmark runner (#11)
 tools/oracle/run-bench.sh         performance-gate single entry point (#11)
+tools/oracle/structural_validate.py  Rust-vs-Rust structural validation,
+                                  T=1 vs T=N of the same candidate (#90,
+                                  ADR 0005 section 3's split; the pinned C
+                                  oracle is not party to it)
 tools/oracle/README.md            this file
 ```
