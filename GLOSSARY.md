@@ -60,7 +60,7 @@ The numbering + marshalling + serialization of the six mesh-bound artifacts as o
 _Avoid_: writer bundle, I/O layer
 
 **Intake**:
-The parse-and-convert phase turning the four interchange files (.node/.poly/.ele/.area) into MeshInput behind one seam, owned by io/intake.rs; the readers of api.rs are filename adapters over it.
+The parse-and-convert phase turning the four interchange files (.node/.poly/.ele/.area) into MeshInput behind one seam, owned by io/intake.rs; the readers of api.rs are filename adapters over it, and the public read_*_from sink forms sit above the same seam (ADR 0008).
 _Avoid_: read layer, input loader
 
 **RefCell bridge**:
