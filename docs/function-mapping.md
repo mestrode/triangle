@@ -368,6 +368,12 @@ the concurrent claim queue in behind this seam.
 | lattice fields `queuefront`/`queuetail`/`nextnonemptyq`/`firstnonemptyq` | `src/mesh/mod.rs` (Mesh fields) | private fields of `BadTriangles`, `src/mesh/queues.rs` | triangle.h:502-505 |
 | the badsubseg/badtriangle pools | `src/mesh/mod.rs` (Mesh fields) | inside `BadSubsegs`/`BadTriangles`, `src/mesh/queues.rs` | triangle.h:271-274, 277-286 |
 
+Since the MT substrate rung (#90, ADR 0005 section 6) the seam carries two
+adapters: the serial lattice above (untouched, T=1) and the parallel claim
+queue (`crate::parallel`), driving the same row linkage through the pool's
+D35 par accessors; the key-to-queue ladder is factored once
+(`bad_tri_queue_number`, triangle.c:1721-1751) and shared by both sides.
+
 ## Intake-seam migration (issue #78)
 
 The intake rung moved the parse-and-convert work of the four
@@ -387,6 +393,29 @@ File::open error handling (D31's equivalence class) does not move.
 | `triangle_read_elements` conversion share (the `read_ele_file` call, the corner/attribute stores, the flat extends) | `src/api.rs` | `src/io/intake.rs` as `read_elements` (pub(crate), open reader) | triangle_api.c:525-539 |
 | `triangle_read_area` conversion share (the numelements derivation, the `read_area_file` call, the areas extend) | `src/api.rs` | `src/io/intake.rs` as `read_area` (pub(crate), open reader) | triangle_api.c:541-555 |
 | the triangle-io error mapping (`io_error`: Read -> Error::Io with the same io::Error payload, Input -> Error::Input with the exact TRI_FAILURE payload) | `src/api.rs` | `src/io/intake.rs` as `io_error` (private) | the TRI_FILE_READ / TRI_FAILURE classes (triangle_io.c read sites; D31) |
+
+## MT claim substrate (issue #90, ADR 0005)
+
+The MT substrate rung adds the parallel path's module, a port-added seam
+with no C anchor: `rust/crates/triangle/src/parallel.rs`, at the crate
+root per the ADR 0004 module map sketch. Contents: the claim sidecar
+(per-row claim flags outside the row words, all-or-nothing star claims in
+row-id order), the pool shard overlay (per-worker reserved fresh-id
+blocks and dead stacks above the unchanged WordPool, D36), the scoped-join
+merge seam (`WordPool::mt_merge`, close-then-merge in deterministic owner
+order), the debug-gated MT telemetry counters (claims, conflicts, aborts,
+re-enqueues), and the parallel claim queues - `BadTriClaimQueue` (one
+mutex per bucket over C's existing badtriang row linkage, the
+firstnonemptyq/nextnonemptyq bookkeeping as an atomic lattice mirroring C's
+linkage pattern, worst-bucket-first pops) and `BadSubsegFifo` (one
+mutex-guarded FIFO of row ids).
+
+No C function maps there: the serial transliterations stay in their
+stage-1 homes untouched; the parallel bodies are mirrors operating through
+the D35 claimed `&self` store view (the #90 issue ruling). The D35 store
+wrapper itself lives inside the pool chokepoint (`mesh/pool.rs`,
+`mod mt_store`), the port's one unsafe pocket, deviation-registered. T=1
+never reaches any of it; the serial path remains the only byte-contract.
 
 ## Types and macros (triangle.h and friends)
 

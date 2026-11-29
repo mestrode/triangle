@@ -138,6 +138,9 @@ _Avoid_: fallback path, single-threaded mode
 **Parallel path**: The execution route with thread count above 1: freer-scheduled workers over the same pools via a shard overlay and claim discipline, structurally validated, never byte-compared.
 _Avoid_: MT mode, threaded mode
 
+**Phase-serial sandwich**: The parallel run's discipline for the phases without a parallel body: segment insertion, hole carving, region attributes, the -i and -F constructors, statistics and the output body run serially inside a parallel run, without error, while the enforcequality work loop scales with T (ADR 0005 section 8).
+_Avoid_: serial fallback, mixed mode
+
 **Structural validation**: The acceptance method for parallel outputs against the serial Rust run: exact count and attribute equality for parallel-invariant families; counts within a recorded band plus zero invariant-checker failures for refinement families.
 _Avoid_: fuzzy compare, relaxed diff
 

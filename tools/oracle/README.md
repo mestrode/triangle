@@ -214,6 +214,19 @@ MT-output equivalence follows the parallelism determinism ruling, ticket
 #12). Hardware for the MT axis is a separate, still-open user decision
 (see ticket #11).
 
+Bench geomean-axis amendment for the MT substrate rung (issue #90,
+maintainer-ratified in that rung's ticket, mirroring the issue #64
+amendment pattern): the rung's binding no-regression bench (candidate vs
+the fresh base binary, timed set m+l, the standard protocol above)
+computes its geomean axis over the l-class rows EXCLUDING the -r families;
+the -r l-rows are advisory, treated like the m class (the -r families read
+staged, sealed base meshes - a different input regime with mesh-load I/O
+in the measured process wall time, not a fresh meshing kernel; the
+aggregate over m+l, the per-run 1.35 ceiling and every other axis are
+unchanged, and the -r rows stay bounded additively by the aggregate and
+singly by the tripwire). Recorded here as the bench protocol of record for
+rung benches after the MT substrate lands.
+
 Invocation schedule (ADR 0001): the gate runs at stage-1 completion, at
 every idiomatization rung boundary (rungs 1-4, before a rung lands), and as
 the end gate - with the serial byte-identity gate (`run-harness.sh`)
