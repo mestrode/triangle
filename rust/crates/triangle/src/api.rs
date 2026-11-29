@@ -280,15 +280,15 @@ impl Mesh {
             // runs), so the store is idempotent; kept for the 1:1 walk.
             core.steinerleft = behavior.steiner;
             // C: m->hullsize = delaunay(m, b) (triangle_api.c:209).
-            core.hullsize = crate::algorithm::delaunay::delaunay(&mut core, behavior)?;
+            core.sizes.hullsize = crate::algorithm::delaunay::delaunay(&mut core, behavior)?;
             // C: the three infvertex NULL stores (triangle_api.c:213-215),
             // already the RefCell bridge's construction shape.
-            core.infvertex1 = NULL_ROW;
-            core.infvertex2 = NULL_ROW;
-            core.infvertex3 = NULL_ROW;
+            core.infinite.infvertex1 = NULL_ROW;
+            core.infinite.infvertex2 = NULL_ROW;
+            core.infinite.infvertex3 = NULL_ROW;
             if behavior.usesegments {
                 // C: m->checksegments = 1 (triangle_api.c:218).
-                core.checksegments = true;
+                core.phase.checksegments = true;
                 // C: formskeleton (triangle_api.c:221-222) and the status
                 // check (223-225); the owned [i32; 2] pairs flatten into
                 // C's flat segmentlist at the call site.
@@ -303,8 +303,8 @@ impl Mesh {
             if behavior.poly && core.triangles.live_count() > 0 {
                 // C: the m->holes / m->regions stores (triangle_api.c:
                 // 229-230) and carveholes (233).
-                core.holes = input.holes.len() as i32;
-                core.regions = input.regions.len() as i32;
+                core.input.holes = input.holes.len() as i32;
+                core.input.regions = input.regions.len() as i32;
                 crate::algorithm::segments::carve_holes(
                     &mut core,
                     behavior,
@@ -316,8 +316,8 @@ impl Mesh {
                 // attributes; zeroed to avoid an accidental free() later
                 // (triangle_api.c:238-239; the owned input makes the free
                 // impossible, the zero stores stay verbatim).
-                core.holes = 0;
-                core.regions = 0;
+                core.input.holes = 0;
+                core.input.regions = 0;
             }
             if behavior.quality && core.triangles.live_count() > 0 {
                 // C: enforcequality (triangle_api.c:245) and the status
@@ -327,7 +327,7 @@ impl Mesh {
                 crate::algorithm::refine::enforce_quality(&mut core, behavior)?;
             }
             // C: the m->edges writer (triangle_api.c:252-253).
-            core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
+            core.sizes.edges = (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
             if behavior.order > 1 {
                 // C: highorder (triangle_api.c:255-256).
                 crate::algorithm::refine::high_order(&mut core, behavior)?;
@@ -365,7 +365,7 @@ impl Mesh {
             // at the call site (the Mesh::create pattern);
             // in->numberoftriangles derives from the flat corner list
             // exactly where the C caller passes its reader count.
-            core.hullsize = crate::algorithm::segments::reconstruct(
+            core.sizes.hullsize = crate::algorithm::segments::reconstruct(
                 &mut core,
                 behavior,
                 &input.elements,
@@ -388,36 +388,36 @@ impl Mesh {
             // three sites), so this C mirror is defensively unreachable -
             // kept for the 1:1 walk, raising the public variant directly
             // exactly where C returns it (D8).
-            if core.hullsize < 0 {
+            if core.sizes.hullsize < 0 {
                 return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
             }
             // C: the three infvertex NULL stores (triangle_api.c:305-309),
             // the same construction-shape stores Mesh::create makes.
-            core.infvertex1 = NULL_ROW;
-            core.infvertex2 = NULL_ROW;
-            core.infvertex3 = NULL_ROW;
+            core.infinite.infvertex1 = NULL_ROW;
+            core.infinite.infvertex2 = NULL_ROW;
+            core.infinite.infvertex3 = NULL_ROW;
             if behavior.usesegments {
                 // C: m->checksegments = 1 (triangle_api.c:311-313). Load
                 // does NOT call formskeleton: the segments arrive through
                 // reconstruct itself, only the flag flips here.
-                core.checksegments = true;
+                core.phase.checksegments = true;
             }
             if behavior.poly && core.triangles.live_count() > 0 {
                 // C: the m->holes / m->regions stores (triangle_api.c:
                 // 315-317): the counts of the input lists, kept for the
                 // writers exactly like C keeps them.
-                core.holes = input.holes.len() as i32;
-                core.regions = input.regions.len() as i32;
+                core.input.holes = input.holes.len() as i32;
+                core.input.regions = input.regions.len() as i32;
             } else {
                 // C: without a PSLG there can be no holes or regional
                 // attributes; zeroed to avoid an accidental free() later
                 // (triangle_api.c:318-324; the owned input makes the free
                 // impossible, the zero stores stay verbatim).
-                core.holes = 0;
-                core.regions = 0;
+                core.input.holes = 0;
+                core.input.regions = 0;
             }
             // C: the m->edges writer (triangle_api.c:326-327).
-            core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
+            core.sizes.edges = (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
             // C: return status (triangle_api.c:329). No delaunay, no
             // carveholes, no enforcequality here: the load stops after the
             // edges writer; Mesh::refine owns the quality pass, and the
@@ -512,7 +512,8 @@ impl Mesh {
         Self::with_core_mut(self, |behavior, mut core| {
             if behavior.quality && core.triangles.live_count() > 0 {
                 crate::algorithm::refine::enforce_quality(&mut core, behavior)?;
-                core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
+                core.sizes.edges =
+                    (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
             }
             Ok(())
         })
@@ -538,10 +539,10 @@ impl Mesh {
         Self::with_core_mut(self, |behavior, mut core| {
             // C: the count stores (triangle_api.c:377-391).
             let mut out = MeshOutput {
-                attributes_per_point: core.nextras as usize,
+                attributes_per_point: core.input.nextras as usize,
                 // C: numberofcorners (triangle_api.c:384).
                 corners: ((behavior.order + 1) * (behavior.order + 2) / 2) as usize,
-                attributes_per_element: core.eextras as usize,
+                attributes_per_element: core.input.eextras as usize,
                 ..MeshOutput::default()
             };
             // C: writenodes (triangle_api.c:393-395), the numbering
@@ -572,8 +573,8 @@ impl Mesh {
                 )?;
                 // C: the m->holes / m->regions stores (triangle_api.c:
                 // 404-405).
-                out.number_of_holes = core.holes as usize;
-                out.number_of_regions = core.regions as usize;
+                out.number_of_holes = core.input.holes as usize;
+                out.number_of_regions = core.input.regions as usize;
                 // C: the -p arm is the commented-out input passthrough
                 // (triangle_api.c:406-408, upstream's own TODO) and the
                 // !poly arm NULLs the lists (409-412); the owned lists
@@ -672,26 +673,26 @@ impl Mesh {
         Self::with_parts(self, |behavior, core| {
             Statistics {
                 vertices: core.vertices.live_count() as usize,
-                undeads: core.undeads as usize,
+                undeads: core.sizes.undeads as usize,
                 triangles: core.triangles.live_count() as usize,
-                hullsize: core.hullsize as usize,
+                hullsize: core.sizes.hullsize as usize,
                 // C's writer of m->edges is (3 * triangles.items +
                 // hullsize) / 2, computed in the
                 // triangle_mesh_create/load_mesh/refine entry points
                 // (triangle_api.c:252-253, 326-327, 354-355). All three
                 // writers are landed (Mesh::create, Mesh::load,
                 // Mesh::refine).
-                edges: core.edges as usize,
+                edges: core.sizes.edges as usize,
                 subsegs: if behavior.poly || behavior.refine {
                     core.subsegs.live_count() as usize
                 } else {
                     0
                 },
                 bounds: BoundingBox {
-                    xmin: core.xmin,
-                    ymin: core.ymin,
-                    xmax: core.xmax,
-                    ymax: core.ymax,
+                    xmin: core.bounds.xmin,
+                    ymin: core.bounds.ymin,
+                    xmax: core.bounds.xmax,
+                    ymax: core.bounds.ymax,
                 },
             }
         })
@@ -998,9 +999,9 @@ mod tests {
         assert_eq!(s.edges, 5);
         {
             let core = loaded.core.borrow();
-            assert!(core.checksegments);
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert!(core.phase.checksegments);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
         // The reconstructed triangle set is the base's: reconstruct
         // reads the .ele list, so the relifted corner triples match
@@ -1062,8 +1063,8 @@ mod tests {
         let loaded = Mesh::load_mesh(opts, &input).expect("pr load");
         {
             let core = loaded.core.borrow();
-            assert_eq!(core.holes, 1);
-            assert_eq!(core.regions, 1);
+            assert_eq!(core.input.holes, 1);
+            assert_eq!(core.input.regions, 1);
         }
     }
 
@@ -1090,8 +1091,8 @@ mod tests {
         let loaded = Mesh::load_mesh(opts, &input).expect("r load");
         {
             let core = loaded.core.borrow();
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
     }
 
@@ -1342,9 +1343,9 @@ mod tests {
         assert_eq!(s.subsegs, 3);
         {
             let core = mesh.core.borrow();
-            assert!(core.checksegments);
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert!(core.phase.checksegments);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
     }
 
@@ -1376,8 +1377,8 @@ mod tests {
         let mesh = triangulate(opts, &input).expect("holed square create");
         {
             let core = mesh.core.borrow();
-            assert_eq!(core.holes, 1);
-            assert_eq!(core.regions, 1);
+            assert_eq!(core.input.holes, 1);
+            assert_eq!(core.input.regions, 1);
         }
     }
 

@@ -186,13 +186,13 @@ pub(crate) fn reconstruct(
     let mut hullsize: i64 = 0;
     let mut elementnumber: i64;
 
-    m.inelements = elements;
+    m.input.inelements = elements;
     let incorners = corners;
     if incorners < 3 {
         // C: Triangles must have at least 3 vertices.
         return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
     }
-    m.eextras = attribs;
+    m.input.eextras = attribs;
 
     m.init_tri_and_subseg_pools(
         b.order,
@@ -203,7 +203,7 @@ pub(crate) fn reconstruct(
     )?;
 
     // Create the triangles.
-    for _ in 1..=m.inelements {
+    for _ in 1..=m.input.inelements {
         let triangleloop = m.make_triangle(b.usesegments, b.vararea)?;
         // Mark the triangle as living: C's raw tri[3] = (triangle) tri
         // self-scribble on the org slot, later overwritten by setorg.
@@ -211,11 +211,11 @@ pub(crate) fn reconstruct(
     }
 
     if b.poly {
-        m.insegments = numberofsegments;
+        m.input.insegments = numberofsegments;
         segmentmarkers = segmentmarkerlist.is_some();
 
         // Create the subsegments.
-        for _ in 1..=m.insegments {
+        for _ in 1..=m.input.insegments {
             let subsegloop = m.make_subseg()?;
             // Mark the subsegment as living: C's raw ss[2] = (subseg) ss.
             m.set_sub_vertex_word(subsegloop.ss, 0, subsegloop.ss as u64);
@@ -256,7 +256,7 @@ pub(crate) fn reconstruct(
         for j in 0..3usize {
             corner[j] = trianglelist[vertexindex];
             vertexindex += 1;
-            if (corner[j] < b.firstnumber) || (corner[j] >= b.firstnumber + m.invertices) {
+            if (corner[j] < b.firstnumber) || (corner[j] >= b.firstnumber + m.input.invertices) {
                 // C: Triangle (elementnumber) has an invalid vertex index.
                 return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
             }
@@ -267,7 +267,7 @@ pub(crate) fn reconstruct(
             let killvertexindex = trianglelist[vertexindex];
             vertexindex += 1;
             if (killvertexindex >= b.firstnumber)
-                && (killvertexindex < b.firstnumber + m.invertices)
+                && (killvertexindex < b.firstnumber + m.input.invertices)
             {
                 // Delete the non-corner vertex if it's not already deleted.
                 let killvertex = m.get_vertex(b.firstnumber, killvertexindex);
@@ -278,7 +278,7 @@ pub(crate) fn reconstruct(
         }
 
         // Read the triangle's attributes.
-        for j in 0..m.eextras {
+        for j in 0..m.input.eextras {
             m.set_tri_attribute(
                 triangleloop.tri,
                 j as usize,
@@ -362,7 +362,7 @@ pub(crate) fn reconstruct(
             }
 
             for j in 0..2usize {
-                if (end[j] < b.firstnumber) || (end[j] >= b.firstnumber + m.invertices) {
+                if (end[j] < b.firstnumber) || (end[j] >= b.firstnumber + m.input.invertices) {
                     // C: Segment (segmentnumber) has an invalid vertex index.
                     return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
                 }
@@ -617,7 +617,7 @@ pub(crate) fn segment_intersection(
     // Interpolate its coordinate and attributes (C reads the vertex
     // rows component by component: newvertex[i] = torg[i] + split *
     // (tdest[i] - torg[i]), i < 2 + nextras).
-    for i in 0..(2 + m.nextras) as usize {
+    for i in 0..(2 + m.input.nextras) as usize {
         m.vx_set_real(
             newvertex,
             i,
@@ -637,7 +637,7 @@ pub(crate) fn segment_intersection(
         false,
         false,
     )?;
-    if m.cyclefail {
+    if m.phase.cyclefail {
         return Err(SegmentChainError::Recovery(SegmentRecoveryKind::Cycle));
     }
     if success != InsertVertexResult::SuccessfulVertex {
@@ -714,8 +714,8 @@ pub(crate) fn scout_segment(
     //   of the two that follow a midpoint conformingedge() adds, so
     //   more calls than twice the vertices means the insertion is
     //   going in circles.
-    m.scoutsteps += 1;
-    if m.scoutsteps > 2 * m.vertices.live_count() as i64 {
+    m.search.scoutsteps += 1;
+    if m.search.scoutsteps > 2 * m.vertices.live_count() as i64 {
         return Err(SegmentChainError::Recovery(SegmentRecoveryKind::Scout));
     }
 
@@ -787,7 +787,7 @@ pub(crate) fn conforming_edge(
     // Create a new vertex to insert in the middle of the segment.
     let newvertex = m.vx_alloc()?;
     // Interpolate coordinates and attributes.
-    for i in 0..(2 + m.nextras) as usize {
+    for i in 0..(2 + m.input.nextras) as usize {
         m.vx_set_real(
             newvertex,
             i,
@@ -1099,7 +1099,7 @@ pub(crate) fn insert_segment(
         orient: 0,
     };
 
-    m.scoutsteps = 0;
+    m.search.scoutsteps = 0;
 
     // Find a triangle whose origin is the segment's first endpoint.
     let mut checkvertex = 0; // C (vertex) NULL.
@@ -1129,7 +1129,7 @@ pub(crate) fn insert_segment(
         }
     }
     // Remember this triangle to improve subsequent point location.
-    m.recenttri = Some(searchtri1);
+    m.search.recenttri = Some(searchtri1);
     // Scout the beginnings of a path from the first endpoint
     //   toward the second.
     if scout_segment(m, b, &mut searchtri1, endpoint2, newmark)? != 0 {
@@ -1172,7 +1172,7 @@ pub(crate) fn insert_segment(
         }
     }
     // Remember this triangle to improve subsequent point location.
-    m.recenttri = Some(searchtri2);
+    m.search.recenttri = Some(searchtri2);
     // Scout the beginnings of a path from the second endpoint
     //   toward the first.
     if scout_segment(m, b, &mut searchtri2, endpoint1, newmark)? != 0 {
@@ -1244,7 +1244,7 @@ pub(crate) fn form_skeleton(
     numberofsegments: i32,
 ) -> Result<(), Error> {
     if b.poly {
-        m.insegments = numberofsegments;
+        m.input.insegments = numberofsegments;
         let segmentmarkers = segmentmarkerlist.is_some();
         let markerlist = segmentmarkerlist.unwrap_or(&[]);
         let mut index = 0usize;
@@ -1257,13 +1257,13 @@ pub(crate) fn form_skeleton(
 
         // If segments are to be inserted, compute a mapping
         //   from vertices to triangles.
-        if m.insegments > 0 {
+        if m.input.insegments > 0 {
             crate::algorithm::quality::make_vertex_map(m, b);
         }
 
         let mut boundmarker = 0i32;
         // Read and insert the segments.
-        for i in 0..m.insegments as usize {
+        for i in 0..m.input.insegments as usize {
             let end1 = segmentlist[index];
             index += 1;
             let end2 = segmentlist[index];
@@ -1272,11 +1272,11 @@ pub(crate) fn form_skeleton(
                 boundmarker = markerlist[i];
             }
 
-            if (end1 < b.firstnumber) || (end1 >= b.firstnumber + m.invertices) {
+            if (end1 < b.firstnumber) || (end1 >= b.firstnumber + m.input.invertices) {
                 // C: Invalid first endpoint of segment (the _DEBUG
                 //   printf compiles out of the oracle build; the silent
                 //   skip is C's compiled behavior).
-            } else if (end2 < b.firstnumber) || (end2 >= b.firstnumber + m.invertices) {
+            } else if (end2 < b.firstnumber) || (end2 >= b.firstnumber + m.input.invertices) {
                 // C: Invalid second endpoint of segment.
             } else {
                 // Find the vertices numbered 'end1' and 'end2'.
@@ -1293,7 +1293,7 @@ pub(crate) fn form_skeleton(
             }
         }
     } else {
-        m.insegments = 0;
+        m.input.insegments = 0;
     }
     if b.convex || !b.poly {
         // Enclose the convex hull with subsegments.
@@ -1501,7 +1501,7 @@ pub(crate) fn plague(m: &mut Mesh, _b: &Behavior) -> Result<(), Oom> {
                 }
                 if killorg {
                     m.vx_set_type(testvertex, UNDEAD_VERTEX);
-                    m.undeads += 1;
+                    m.sizes.undeads += 1;
                 }
             }
         }
@@ -1515,14 +1515,14 @@ pub(crate) fn plague(m: &mut Mesh, _b: &Behavior) -> Result<(), Oom> {
                 // There is no neighboring triangle on this edge, so
                 //   this edge is a boundary edge.  This triangle is
                 //   being deleted, so this boundary edge is deleted.
-                m.hullsize -= 1;
+                m.sizes.hullsize -= 1;
             } else {
                 // Disconnect the triangle from its neighbor.
                 m.dissolve(neighbor);
                 // There is a neighboring triangle on this edge, so
                 //   this edge becomes a boundary edge when this
                 //   triangle is deleted.
-                m.hullsize += 1;
+                m.sizes.hullsize += 1;
             }
         }
         // Return the dead triangle to the pool of triangles.
@@ -1565,7 +1565,7 @@ pub(crate) fn region_plague(
             //   mirrored by the same direct slot store.
             m.set_tri_real(
                 testtri.tri,
-                m.tri_shape.elemattribindex + m.eextras as usize,
+                m.tri_shape.elemattribindex + m.input.eextras as usize,
                 attribute,
             );
         }
@@ -1662,7 +1662,10 @@ pub(crate) fn carve_holes(
         for hole in holelist.iter().take(holes as usize) {
             let hole_v: Vertex = [hole.x, hole.y, 0.0];
             // Ignore holes that aren't within the bounds of the mesh.
-            if (hole.x >= m.xmin) && (hole.x <= m.xmax) && (hole.y >= m.ymin) && (hole.y <= m.ymax)
+            if (hole.x >= m.bounds.xmin)
+                && (hole.x <= m.bounds.xmax)
+                && (hole.y >= m.bounds.ymin)
+                && (hole.y <= m.bounds.ymax)
             {
                 // Start searching from some triangle on the outer boundary.
                 let mut searchtri = Otri {
@@ -1714,10 +1717,10 @@ pub(crate) fn carve_holes(
             let region_v: Vertex = [region.x, region.y, 0.0];
             // Ignore region points that aren't within the bounds of the
             //   mesh.
-            if (region.x >= m.xmin)
-                && (region.x <= m.xmax)
-                && (region.y >= m.ymin)
-                && (region.y <= m.ymax)
+            if (region.x >= m.bounds.xmin)
+                && (region.x <= m.bounds.xmax)
+                && (region.y >= m.bounds.ymin)
+                && (region.y <= m.bounds.ymax)
             {
                 // Start searching from some triangle on the outer boundary.
                 let mut searchtri = Otri {
@@ -1763,7 +1766,11 @@ pub(crate) fn carve_holes(
             //   (Same direct slot store as regionplague.)
             let mut t = m.triangles.traversal();
             while let Some(tri) = m.traverse_triangle(&mut t) {
-                m.set_tri_real(tri, m.tri_shape.elemattribindex + m.eextras as usize, 0.0);
+                m.set_tri_real(
+                    tri,
+                    m.tri_shape.elemattribindex + m.input.eextras as usize,
+                    0.0,
+                );
             }
         }
         for i in 0..regions as usize {
@@ -1784,7 +1791,7 @@ pub(crate) fn carve_holes(
         if b.regionattrib && !b.refine {
             // Note the fact that each triangle has an additional
             //   attribute.
-            m.eextras += 1;
+            m.input.eextras += 1;
         }
     }
 
@@ -1866,12 +1873,12 @@ mod tests {
         assert_eq!(hulledges, 4); // the square's boundary
                                   // triangle_api.c:208-217: hullsize from the delaunay result, the
                                   // three infvertex nulls, checksegments under usesegments.
-        m.hullsize = hulledges;
-        m.infvertex1 = NULL_ROW;
-        m.infvertex2 = NULL_ROW;
-        m.infvertex3 = NULL_ROW;
+        m.sizes.hullsize = hulledges;
+        m.infinite.infvertex1 = NULL_ROW;
+        m.infinite.infvertex2 = NULL_ROW;
+        m.infinite.infvertex3 = NULL_ROW;
         if b.usesegments {
-            m.checksegments = true;
+            m.phase.checksegments = true;
         }
         (m, b)
     }
@@ -2091,7 +2098,7 @@ mod tests {
         let c = vxy(&mut m, 1.0, 1.0);
         let d = vxy(&mut m, 0.5, -1.0);
         let (t1, _t2) = pair(&mut m, true, a, bpt, c, d);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let shared = Otri {
             tri: t1.tri,
             orient: 0,
@@ -2151,7 +2158,7 @@ mod tests {
             let d = vxy(&mut m, 0.5, -1.0);
             let far = vxy(&mut m, 2.0, 1.0);
             let (t1, _t2) = pair(&mut m, true, a, bb, c, d);
-            m.checksegments = true;
+            m.phase.checksegments = true;
             let shared = Otri {
                 tri: t1.tri,
                 orient: 0,
@@ -2184,7 +2191,7 @@ mod tests {
             let d = vxy(&mut m, 0.5, -1.0);
             let far = vxy(&mut m, -1.0, -1.0);
             let (t1, _t2) = pair(&mut m, true, a, bb, c, d);
-            m.checksegments = true;
+            m.phase.checksegments = true;
             let shared = Otri {
                 tri: t1.tri,
                 orient: 0,
@@ -2221,7 +2228,7 @@ mod tests {
         // formskeleton's C flow: makevertexmap supplies insertsegment's
         // vertex2tri start triangles on every PSLG mesh.
         crate::algorithm::quality::make_vertex_map(&mut m, &b);
-        m.checksegments = true;
+        m.phase.checksegments = true;
 
         // hull edge a-c (t1's orient-2 rim edge): subsegment installed by
         // the first scoutsegment, marks propagated to the endpoints.
@@ -2248,7 +2255,7 @@ mod tests {
         assert_eq!(m.triangles.live_count(), 2); // no dig, no split
                                                  // recenttri carries the endpoint2 locate result (the api's
                                                  // subsequent point-location mirror).
-        assert!(m.recenttri.is_some());
+        assert!(m.search.recenttri.is_some());
 
         // both segments' vertex marks: a was marked 6 already (kept),
         // b gets 5 (mark 0 -> 5 by insertsubseg).
@@ -2284,7 +2291,7 @@ mod tests {
                 orient: 2,
             }),
         );
-        m.checksegments = true;
+        m.phase.checksegments = true;
 
         insert_segment(&mut m, &b, c, d, 9).expect("insertsegment");
 
@@ -2330,7 +2337,7 @@ mod tests {
         let d = vxy(&mut m, 0.5, -1.0);
         pair(&mut m, true, a, bb, c, d);
         crate::algorithm::quality::make_vertex_map(&mut m, &b);
-        m.checksegments = true;
+        m.phase.checksegments = true;
 
         insert_segment(&mut m, &b, c, d, 8).expect("insertsegment");
 
@@ -2388,7 +2395,7 @@ mod tests {
             4,
         )
         .expect("formskeleton");
-        assert_eq!(m.insegments, 4);
+        assert_eq!(m.input.insegments, 4);
         // the vertex2tri map: every vertex's word decodes to a triangle
         // whose org is that vertex (the makevertexmap contract).
         for v in 1..=4u32 {
@@ -2442,8 +2449,8 @@ mod tests {
                                             // second dying triangle's diagonal edge already syms to dummy
                                             // (hullsize--); the diagonal nets zero, the four hull edges cost
                                             // four: 4 - 4 = 0.
-        assert_eq!(m.hullsize, 0);
-        assert_eq!(m.undeads, 4);
+        assert_eq!(m.sizes.hullsize, 0);
+        assert_eq!(m.sizes.undeads, 4);
         for v in 1..=4u32 {
             assert_eq!(m.vx_type(v), UNDEAD_VERTEX);
         }
@@ -2512,9 +2519,9 @@ mod tests {
         assert_eq!(hullsize, 4);
         assert_eq!(m.triangles.live_count(), 10);
         assert_eq!(m.subsegs.live_count(), 8);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         // triangle_api.c:297: the api stores reconstruct's result.
-        m.hullsize = hullsize as i64;
+        m.sizes.hullsize = hullsize as i64;
         // Mirror the -p driver's dummytri[0] linkage (removeghosts,
         // triangle.c:4507): on reconstructed meshes C never writes the
         // dummy row (reconstruct bonds only interior edges), while
@@ -2523,10 +2530,10 @@ mod tests {
         m.set_tri_neighbor_word(DUMMY_TRI, 0, encode(Otri { tri: 2, orient: 0 }));
         // the transfernodes bounds write (io/arrays.rs not landed): the
         // input coordinates' bounding box, mirrored by hand.
-        m.xmin = 0.0;
-        m.xmax = 4.0;
-        m.ymin = 0.0;
-        m.ymax = 4.0;
+        m.bounds.xmin = 0.0;
+        m.bounds.xmax = 4.0;
+        m.bounds.ymin = 0.0;
+        m.bounds.ymax = 4.0;
         (m, b)
     }
 
@@ -2577,9 +2584,9 @@ mod tests {
         assert_eq!(m.triangles.live_count(), 8);
         assert_eq!(m.subsegs.live_count(), 8);
         assert_eq!(m.viri.live_count(), 0);
-        assert_eq!(m.undeads, 0);
-        assert_eq!(m.hullsize, 8); // 4 + 4, the C accounting above
-                                   // the two inner triangles (rows 10 and 11: elements 9, 10) died.
+        assert_eq!(m.sizes.undeads, 0);
+        assert_eq!(m.sizes.hullsize, 8); // 4 + 4, the C accounting above
+                                         // the two inner triangles (rows 10 and 11: elements 9, 10) died.
         assert!(m.is_dead_tri(10));
         assert!(m.is_dead_tri(11));
         for tri in 2..=9u32 {
@@ -2596,7 +2603,7 @@ mod tests {
             assert_eq!(m.vx_type(v), INPUT_VERTEX);
         }
         // all four inner-ring vertices kept a live triangle: no orphans.
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
     }
 
     /// carveholes with a region point inside the band triangle t2:
@@ -2609,7 +2616,7 @@ mod tests {
     #[test]
     fn carve_holes_region_attribute_spreads_to_the_band() {
         let (mut m, b) = ring_mesh(false);
-        let attrib_word = m.tri_shape.elemattribindex + m.eextras as usize;
+        let attrib_word = m.tri_shape.elemattribindex + m.input.eextras as usize;
         carve_holes(
             &mut m,
             &b,
@@ -2625,8 +2632,8 @@ mod tests {
         // no holes, no concavity, the region triangle lives: nothing
         // was deleted or accounted, eextras took its +1.
         assert_eq!(m.triangles.live_count(), 10);
-        assert_eq!(m.hullsize, 4);
-        assert_eq!(m.eextras, 1);
+        assert_eq!(m.sizes.hullsize, 4);
+        assert_eq!(m.input.eextras, 1);
         assert_eq!(m.viri.live_count(), 0);
         // band triangles: rows 2..=9 carry 7.0; the inner rows 10, 11
         // keep the zeroing value.
@@ -2664,7 +2671,7 @@ mod tests {
         // (rows 10, 11) keep 9.0 and 10.0.
         assert_eq!(m.tri_area_bound(10), 9.0);
         assert_eq!(m.tri_area_bound(11), 10.0);
-        assert_eq!(m.eextras, 1);
+        assert_eq!(m.input.eextras, 1);
     }
 
     /// scoutsegment's collinear mid-vertex chain: the square's bottom
@@ -2702,7 +2709,7 @@ mod tests {
             },
         );
         crate::algorithm::quality::make_vertex_map(&mut m, &b);
-        m.checksegments = true;
+        m.phase.checksegments = true;
 
         insert_segment(&mut m, &b, a, mpt, 3).expect("insertsegment");
         // two collinear half-segments: A-B and B-M.
@@ -2722,7 +2729,7 @@ mod tests {
         // the scoutsteps mirror: exactly two scoutsegment invocations
         // (the collinear half A-B, then B-M), each ++ing once
         // (triangle.c:6011).
-        assert_eq!(m.scoutsteps, 2);
+        assert_eq!(m.search.scoutsteps, 2);
     }
 
     #[test]
@@ -2739,7 +2746,7 @@ mod tests {
         let c = vxy(&mut m, 0.0, 1.0);
         let d = vxy(&mut m, 0.5, -1.0);
         let (t1, _t2) = pair(&mut m, true, a, bb, c, d);
-        m.scoutsteps = 2 * m.vertices.live_count() as i64 + 1;
+        m.search.scoutsteps = 2 * m.vertices.live_count() as i64 + 1;
         let mut searchtri = Otri {
             tri: t1.tri,
             orient: 0,
@@ -2803,7 +2810,7 @@ mod tests {
         let c = vxy(&mut m, 1.0, 1.0);
         let d = vxy(&mut m, 0.5, -1.0);
         let (t1, _t2) = pair(&mut m, true, a, bpt, c, d);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let shared = Otri {
             tri: t1.tri,
             orient: 0,
@@ -2811,7 +2818,7 @@ mod tests {
         insert_subseg(&mut m, &b, shared, 7).expect("insertsubseg");
         let mut splittri = shared;
         let mut splitsubseg = m.tri_subseg(splittri);
-        m.cyclefail = true;
+        m.phase.cyclefail = true;
         let out = segment_intersection(&mut m, &b, &mut splittri, &mut splitsubseg, d);
         assert!(matches!(
             out,

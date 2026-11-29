@@ -335,7 +335,7 @@ mod tests {
         let v2 = m.traverse_vertex(&mut t).expect("vx");
         let v3 = m.traverse_vertex(&mut t).expect("vx");
         m.vx_set_type(v2, UNDEAD_VERTEX);
-        m.undeads = 1;
+        m.sizes.undeads = 1;
         let mut plist: Vec<Point2> = Vec::new();
         let mut palist: Vec<f64> = Vec::new();
         let mut pmlist: Vec<i32> = Vec::new();

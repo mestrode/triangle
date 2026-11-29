@@ -54,14 +54,14 @@ pub(crate) fn transfer_nodes(
     numberofpoints: i32,
     numberofpointattribs: i32,
 ) -> Result<(), Error> {
-    m.invertices = numberofpoints;
-    m.mesh_dim = 2;
-    m.nextras = numberofpointattribs;
-    if m.invertices < 3 {
+    m.input.invertices = numberofpoints;
+    m.input.mesh_dim = 2;
+    m.input.nextras = numberofpointattribs;
+    if m.input.invertices < 3 {
         // Error:  Input must have at least three input vertices.
         return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
     }
-    if m.nextras == 0 {
+    if m.input.nextras == 0 {
         b.weighted = 0;
     }
 
@@ -75,7 +75,7 @@ pub(crate) fn transfer_nodes(
 
     // Read the vertices.
     let mut attribindex = 0usize;
-    for i in 0..m.invertices as usize {
+    for i in 0..m.input.invertices as usize {
         let vertexloop = m.vx_alloc().map_err(Error::from)?;
         // Read the vertex coordinates.
         let x = pointlist[i].x;
@@ -98,21 +98,21 @@ pub(crate) fn transfer_nodes(
         m.vx_set_type(vertexloop, INPUT_VERTEX);
         // Determine the smallest and largest x and y coordinates.
         if i == 0 {
-            m.xmin = x;
-            m.xmax = x;
-            m.ymin = y;
-            m.ymax = y;
+            m.bounds.xmin = x;
+            m.bounds.xmax = x;
+            m.bounds.ymin = y;
+            m.bounds.ymax = y;
         } else {
-            m.xmin = if x < m.xmin { x } else { m.xmin };
-            m.xmax = if x > m.xmax { x } else { m.xmax };
-            m.ymin = if y < m.ymin { y } else { m.ymin };
-            m.ymax = if y > m.ymax { y } else { m.ymax };
+            m.bounds.xmin = if x < m.bounds.xmin { x } else { m.bounds.xmin };
+            m.bounds.xmax = if x > m.bounds.xmax { x } else { m.bounds.xmax };
+            m.bounds.ymin = if y < m.bounds.ymin { y } else { m.bounds.ymin };
+            m.bounds.ymax = if y > m.bounds.ymax { y } else { m.bounds.ymax };
         }
     }
 
     // Nonexistent x value used as a flag to mark circle events in sweepline
     //   Delaunay algorithm.
-    m.xminextreme = 10.0 * m.xmin - 9.0 * m.xmax;
+    m.bounds.xminextreme = 10.0 * m.bounds.xmin - 9.0 * m.bounds.xmax;
 
     Ok(())
 }
@@ -145,9 +145,9 @@ mod tests {
         let mut m = core_mesh(&b, 3, 1);
         let (points, attrs, markers) = three_points();
         transfer_nodes(&mut m, &mut b, &points, &attrs, Some(&markers), 3, 1).expect("load");
-        assert_eq!(m.invertices, 3);
-        assert_eq!(m.mesh_dim, 2);
-        assert_eq!(m.nextras, 1);
+        assert_eq!(m.input.invertices, 3);
+        assert_eq!(m.input.mesh_dim, 2);
+        assert_eq!(m.input.nextras, 1);
         let mut t = m.vertices.traversal();
         for (k, point) in points.iter().enumerate() {
             let v = m.traverse_vertex(&mut t).expect("three rows");
@@ -158,11 +158,11 @@ mod tests {
             assert_eq!(m.vx_type(v), INPUT_VERTEX);
         }
         assert!(m.traverse_vertex(&mut t).is_none());
-        assert_eq!(m.xmin, -1.0);
-        assert_eq!(m.xmax, 4.0);
-        assert_eq!(m.ymin, -2.0);
-        assert_eq!(m.ymax, 3.0);
-        assert_eq!(m.xminextreme, -46.0);
+        assert_eq!(m.bounds.xmin, -1.0);
+        assert_eq!(m.bounds.xmax, 4.0);
+        assert_eq!(m.bounds.ymin, -2.0);
+        assert_eq!(m.bounds.ymax, 3.0);
+        assert_eq!(m.bounds.xminextreme, -46.0);
     }
 
     #[test]
@@ -174,7 +174,7 @@ mod tests {
         let mut m = core_mesh(&b, 3, 0);
         let (points, _attrs, _markers) = three_points();
         transfer_nodes(&mut m, &mut b, &points, &[], None, 3, 0).expect("load");
-        assert_eq!(m.nextras, 0);
+        assert_eq!(m.input.nextras, 0);
         let mut t = m.vertices.traversal();
         while let Some(v) = m.traverse_vertex(&mut t) {
             assert_eq!(m.vx_mark(v), 0);
@@ -197,9 +197,9 @@ mod tests {
         // The raising site keeps the funnel arm's exact payload.
         assert!(matches!(err, Error::Input(ref msg) if msg == "invalid input (TRI_INPUT)"));
         // The stores at triangle.c:7707-7709 ran before the check...
-        assert_eq!(m.invertices, 2);
-        assert_eq!(m.mesh_dim, 2);
-        assert_eq!(m.nextras, 0);
+        assert_eq!(m.input.invertices, 2);
+        assert_eq!(m.input.mesh_dim, 2);
+        assert_eq!(m.input.nextras, 0);
         // ...and the weighted reset at triangle.c:7713-7715 did not.
         assert_eq!(b.weighted, 1);
     }
