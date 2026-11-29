@@ -969,10 +969,11 @@ mod tests {
     fn test_triangle_invokes_the_unsuitable_callback_at_the_c_site() {
         // A recording Unsuitable stub: pins the D9 passing semantics.
         // The Box<dyn Unsuitable> is opaque (D9: no downcast surface), so
-        // the sink is an Rc the test holds next to the box.
+        // the sink is an Arc the test holds next to the box; the D38
+        // storage bound (Send + Sync) makes the interior thread-safe.
         type Call = (VertexSample, VertexSample, VertexSample, f64);
         struct Recorder {
-            sink: std::rc::Rc<std::cell::RefCell<Vec<Call>>>,
+            sink: std::sync::Arc<std::sync::Mutex<Vec<Call>>>,
             verdict: bool,
         }
         impl crate::options::Unsuitable for Recorder {
@@ -983,11 +984,11 @@ mod tests {
                 apex: VertexSample,
                 area: f64,
             ) -> bool {
-                self.sink.borrow_mut().push((org, dest, apex, area));
+                self.sink.lock().unwrap().push((org, dest, apex, area));
                 self.verdict
             }
         }
-        let recorded = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Call>::new()));
+        let recorded = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Call>::new()));
         let mut b = behavior_q(20.0);
         b.usertest = true;
         b.user_func = Some(std::cell::RefCell::new(Box::new(Recorder {
@@ -1004,7 +1005,7 @@ mod tests {
         // exactly one call, with the copied samples and the hand-derived
         // area: the triangle (0,0),(1,0),(0,1) has doubled area 1.0, so
         // the C `area' (half the doubled area) is 0.5.
-        let calls = recorded.borrow();
+        let calls = recorded.lock().unwrap();
         assert_eq!(calls.len(), 1);
         let (org, dest, apex, area) = calls[0];
         assert_eq!((org.x, org.y, org.marker), (0.0, 0.0, 11));
@@ -1025,7 +1026,7 @@ mod tests {
     #[test]
     fn test_triangle_skips_the_callback_when_usertest_is_off() {
         struct Recorder {
-            calls: std::rc::Rc<std::cell::Cell<usize>>,
+            calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         }
         impl crate::options::Unsuitable for Recorder {
             fn is_unsuitable(
@@ -1035,11 +1036,12 @@ mod tests {
                 _: VertexSample,
                 _: f64,
             ) -> bool {
-                self.calls.set(self.calls.get() + 1);
+                self.calls
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 true
             }
         }
-        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0usize));
         let mut b = behavior_q(20.0);
         // usertest off: the callback rides the behavior but is never
         // invoked; the triangle is equilateral-ish enough to pass the
@@ -1051,7 +1053,7 @@ mod tests {
         let t = lone_tri(&mut m, false, (0.0, 0.0), (1.0, 0.0), (0.0, 1.0));
         test_triangle(&mut m, &b, t).expect("test");
         assert_eq!(m.badtriangles.live_count(), 0);
-        assert_eq!(calls.get(), 0);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[test]

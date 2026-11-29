@@ -37,8 +37,9 @@
 //!   stays ungated (no corpus family is verbose); the non-verbose
 //!   chatter is gated byte-for-byte since issue #66.
 //!
-//! TRIANGLE_THREADS (lib.rs note, issue #12): parsed and validated
-//! (1..=1024) now; consumed when the internal multithreading lands.
+//! TRIANGLE_THREADS (lib.rs note, issue #12, ADR 0005 section 8):
+//! parsed, validated (1..=1024) and consumed through Options::threads
+//! (the MT substrate, issue #90).
 
 use std::io::Write as _;
 use triangle::api::{read_area, read_elements, read_nodes, read_poly};
@@ -238,19 +239,25 @@ fn strtod_run(bytes: &[u8]) -> f64 {
     0.0
 }
 
-/// TRIANGLE_THREADS (issue #12): validated now, consumed when the
-/// internal multithreading lands. Anything but an integer in 1..=1024
-/// fails to stderr with exit 1.
-fn read_thread_count() {
+/// TRIANGLE_THREADS (issue #12, ADR 0005 section 8): validated here
+/// and consumed through Options::threads - the value feeds the MT
+/// substrate (T > 1) inside enforcequality; TRIANGLE_THREADS stays
+/// the only threading knob. Anything but an integer in 1..=1024
+/// fails to stderr with exit 1 (the landed observable surface; it
+/// exits before the library is ever consulted, keeping the CLI
+/// pinned over the library's Error::Options path - the
+/// reconciliation the rung discloses in the PR).
+fn read_thread_count() -> Option<u32> {
     if let Ok(val) = std::env::var("TRIANGLE_THREADS") {
         match val.parse::<u32>() {
-            Ok(n) if (1..=1024).contains(&n) => {}
+            Ok(n) if (1..=1024).contains(&n) => return Some(n),
             _ => {
                 eprintln!("Error: TRIANGLE_THREADS must be an integer between 1 and 1024.");
                 std::process::exit(1);
             }
         }
     }
+    None
 }
 
 /// syntax (util.c:17-78), the full-shape variant (not CDT_ONLY, not
@@ -787,7 +794,7 @@ fn print_statistics(mesh: &Mesh, input: &MeshInput, b: &BFields, lb: &BehaviorLe
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
-    read_thread_count();
+    let threads = read_thread_count();
 
     let mut lb = BehaviorLegacy::new();
     parse_command_line_legacy(&args, &mut lb);
@@ -804,7 +811,7 @@ fn main() {
     // NO_ACUTE build rejects (-U without the acute feature,
     // ADR 0004 section 2); C's parsecommandline never fails
     // (unknown switches are silently ignored, triangle.c:364-553).
-    let options = match Options::parse(option_string) {
+    let mut options = match Options::parse(option_string) {
         Ok(options) => options,
         Err(e) => {
             println!("{}", e);
@@ -814,6 +821,13 @@ fn main() {
     let bf = scan_b_fields(option_string);
 
     check_behavior(&bf, &lb);
+
+    // The env knob lands in the library option (ADR 0005 section 8):
+    // the already-validated value passes Options::threads; unset
+    // leaves the library default (1, the serial path).
+    if let Some(t) = threads {
+        options.threads(t as usize);
+    }
 
     // reset_triangleio (main.c:22, util.c:443-471): the owned MeshInput
     // starts empty. C's `int firstnode` (main.c:16) is an out-param

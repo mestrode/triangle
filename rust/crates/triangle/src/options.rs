@@ -36,9 +36,15 @@ pub struct VertexSample {
 /// 'int (*triunsuitable_user_func)(vertex, vertex, vertex, REAL)',
 /// invoked inside testtriangle). Object-safe, one method, '&mut self'
 /// (stateful sizing functions are the norm), stored in Options as an
-/// Option<Box<dyn Unsuitable>>. No Send/Sync supertraits today: the
-/// parallelism ruling (#12, read-only for this shape) lands inside
-/// testtriangle and every candidate ruling keeps this shape.
+/// Option<Box<dyn Unsuitable + Send + Sync>> (D38, ADR 0005 section
+/// 8): the bound rides the storage only - the trait itself stays
+/// without supertraits, exactly like C's function pointer is stored
+/// as-is. A stateful implementation must be internally synchronized
+/// for it (the Sync requirement): on a parallel run (a worker
+/// count above 1, Options::threads) the workers invoke the callback
+/// each from their own thread, in arbitrary order; the copied
+/// VertexSample values of D9 keep the mesh rows unreachable from
+/// inside.
 pub trait Unsuitable {
     /// Returns true when the triangle must be refined further
     /// (C: nonzero).
@@ -123,8 +129,22 @@ pub struct Options {
     /// the mirror of C's #ifndef NO_ACUTE field). C b->maxangle.
     #[cfg(feature = "acute")]
     maxangle: f64,
-    /// The -u sizing callback. C b->triunsuitable_user_func.
-    user_func: Option<Box<dyn Unsuitable>>,
+    /// The -u sizing callback. C b->triunsuitable_user_func. The
+    /// storage bound is Send + Sync (D38): the box crosses into the
+    /// parallel path, whose workers invoke it per thread.
+    user_func: Option<Box<dyn Unsuitable + Send + Sync>>,
+    /// T: the worker count of the parallel path (ADR 0005 section 8,
+    /// issue #90). The default 1 executes the serial path verbatim -
+    /// the untouched transliterated route, same binary, no feature
+    /// gate; T > 1 runs the MT substrate (parallel.rs) inside
+    /// enforcequality only: the quality-refinement phase is the one
+    /// phase that scales with T in this rung, every other phase
+    /// (construction, segment insertion, hole carving, region
+    /// attributes, the -i / -F constructors, output) runs serially
+    /// inside a parallel run (the phase-serial sandwich). Validated
+    /// to 1..=1024 (Error::Options), the CLI's TRIANGLE_THREADS
+    /// range.
+    threads: usize,
 }
 
 impl Options {
@@ -162,6 +182,7 @@ impl Options {
             #[cfg(feature = "acute")]
             maxangle: 0.0,
             user_func: None,
+            threads: 1,
         }
     }
 
@@ -309,6 +330,15 @@ impl Options {
                 b.maxarea
             )));
         }
+        if !(1..=1024).contains(&b.threads) {
+            // ADR 0005 section 8: the worker count is bounded; the
+            // CLI's TRIANGLE_THREADS knob validates the same range
+            // before the value ever lands here.
+            return Err(Error::Options(format!(
+                "threads must be between 1 and 1024, got {}",
+                b.threads
+            )));
+        }
         Ok(b)
     }
 
@@ -347,8 +377,10 @@ impl Options {
             #[cfg(feature = "acute")]
             maxgoodangle: 0.0, // behavior_update computes it
             // D13: the RefCell wrap of the callback (Behavior-side only;
-            // the Options shape of D13/D9 stays Option<Box<dyn Unsuitable>>).
+            // the Options shape of D13/D9 is Option<Box<dyn Unsuitable +
+            // Send + Sync>>, the D38 storage bound).
             user_func: self.user_func.map(std::cell::RefCell::new),
+            threads: self.threads,
         }
     }
 
@@ -406,10 +438,22 @@ impl Options {
     }
     /// -u: user-defined triangle test via the Unsuitable callback
     /// (also sets -q). C b->usertest = 1, b->triunsuitable_user_func.
-    pub fn user_test(&mut self, cb: Box<dyn Unsuitable>) -> &mut Options {
+    /// The box carries the D38 storage bound (Send + Sync) so the
+    /// parallel path can hold it behind its claim machinery.
+    pub fn user_test(&mut self, cb: Box<dyn Unsuitable + Send + Sync>) -> &mut Options {
         self.quality = true;
         self.usertest = true;
         self.user_func = Some(cb);
+        self
+    }
+    /// T: the worker count (ADR 0005 section 8, issue #90): 1 (the
+    /// default) runs the serial path verbatim; T > 1 runs the MT
+    /// substrate inside enforcequality, the one phase that scales
+    /// with T in this rung. Validated to 1..=1024 at validate()
+    /// (Error::Options), mirroring the CLI's TRIANGLE_THREADS range;
+    /// the env knob stays the only threading surface of the CLI.
+    pub fn threads(&mut self, t: usize) -> &mut Options {
+        self.threads = t;
         self
     }
     /// -A: apply attributes to identify triangles in certain regions.
@@ -544,6 +588,7 @@ impl std::fmt::Debug for Options {
             .field("maxarea", &self.maxarea)
             .field("maxangle", &self.maxangle_field())
             .field("user_func", &self.user_func.as_ref().map(|_| "<callback>"))
+            .field("threads", &self.threads)
             .finish()
     }
 }
@@ -612,11 +657,18 @@ pub(crate) struct Behavior {
     /// crate-private Behavior stores the box in a RefCell so the
     /// transliterated core's `&Behavior` plumbing (C's `behavior*`
     /// read-flow) can invoke the `&mut self` object-safe method inside
-    /// testtriangle; the public Options storage of D9
-    /// (`Option<Box<dyn Unsuitable>>`) is unchanged, and the MT
-    /// milestone (ADR 0005, #12) supersedes the interior shape when the
-    /// storage bound becomes Send + Sync.
-    pub(crate) user_func: Option<std::cell::RefCell<Box<dyn Unsuitable>>>,
+    /// testtriangle; the public Options storage of D9 now carries
+    /// the D38 storage bound (`Option<Box<dyn Unsuitable + Send +
+    /// Sync>>`), and the MT substrate (ADR 0005, #90) takes the box
+    /// out of this RefCell for the duration of a parallel phase,
+    /// holding it behind its own lock while the workers invoke it
+    /// per thread.
+    pub(crate) user_func: Option<std::cell::RefCell<Box<dyn Unsuitable + Send + Sync>>>,
+    /// T: the worker count (ADR 0005 section 8, issue #90), carried
+    /// from Options; the scheduler in parallel.rs reads it exactly
+    /// where C's absent threading field would sit: 1 is the serial
+    /// path, > 1 the MT substrate.
+    pub(crate) threads: usize,
 }
 
 impl Behavior {
@@ -718,6 +770,57 @@ fn strtod_prefix(bytes: &[u8]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ----------------------------------------------------------------
+    // The MT substrate options surface (issue #90, ADR 0005 section
+    // 8): the worker count and the D38 storage bound. Pinned by
+    // construction, never via the C oracle.
+    // ----------------------------------------------------------------
+
+    #[test]
+    fn threads_default_is_the_serial_path() {
+        // The default is 1: the serial path runs verbatim, same
+        // binary, no gate (ADR 0005 section 8).
+        let b = Options::new().validate().expect("validate");
+        assert_eq!(b.threads, 1);
+    }
+
+    #[test]
+    fn threads_builder_carries_into_the_behavior() {
+        let mut opts = Options::new();
+        opts.threads(4);
+        let b = opts.validate().expect("validate");
+        assert_eq!(b.threads, 4);
+    }
+
+    #[test]
+    fn threads_bound_is_inclusive() {
+        for good in [1usize, 2, 1024] {
+            let mut opts = Options::new();
+            opts.threads(good);
+            assert!(opts.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn threads_out_of_range_raises_options() {
+        for bad in [0usize, 1025] {
+            let mut opts = Options::new();
+            opts.threads(bad);
+            assert!(matches!(opts.validate(), Err(Error::Options(_))));
+        }
+    }
+
+    #[test]
+    fn options_is_send_across_the_d38_bound() {
+        // D38: the storage bound makes the Options value sendable
+        // into the scheduler's scope, callback included.
+        fn assert_send<T: Send>() {}
+        assert_send::<Options>();
+        let mut opts = Options::new();
+        opts.user_test(Box::new(AlwaysUnsuitable));
+        assert_send::<Options>();
+    }
 
     /// Bit-exact on native runs (the gate that pins the formulas);
     /// tolerance-checked under miri, whose transcendental shims carry
