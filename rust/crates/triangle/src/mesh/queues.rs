@@ -20,7 +20,7 @@
 //! structs below.
 
 use crate::mesh::handles::{encode, Otri, NULL_ROW};
-use crate::mesh::pool::{Oom, Traversal, WordPool};
+use crate::mesh::pool::{MtViewSnapshot, Oom, Traversal, WordPool};
 use crate::mesh::Mesh;
 use crate::options::Behavior;
 
@@ -35,6 +35,55 @@ const BAD_TRI_PER_BLOCK: i32 = 4092;
 #[allow(clippy::approx_constant)] // C-parity: the C macro carries this
                                   // literal, verbatim, not std's SQRT_2 constant.
 const SQUARE_ROOT_TWO: f64 = 1.4142135623730950488016887242096980785696718753769480732;
+
+/// The C key-to-queue arithmetic of enqueuebadtriang (triangle.c:1721-1751):
+/// the key is the square of the shortest edge; the ladder reduces it to
+/// an exponent over 2.0 (the repeated-squaring loop, then the
+/// SQUAREROOTTWO refinement), then maps the IEEE-double exponent range
+/// into the 4096 size buckets - the shortest edges at the highest
+/// priority (queue 4095). Factored once (issue #90 ticket (c), ADR 0005
+/// section 6) so the serial lattice and the parallel claim queue
+/// bucket identically by construction; the arithmetic statements are
+/// byte-parity-relevant and move as one block, verbatim.
+pub(crate) fn bad_tri_queue_number(key: f64) -> i32 {
+    // `badtri->key' is 2.0 to a negative exponent, so we'll record
+    // that fact and use the reciprocal of `badtri->key', which is > 1.0.
+    let (mut length, posexponent) = if key == 0.0 {
+        (0.0, 0)
+    } else if key >= 1.0 {
+        (key, 1)
+    } else {
+        (1.0 / key, 0)
+    };
+    // `length' is approximately 2.0 to what exponent? The following code
+    // determines the answer in time logarithmic in the exponent.
+    let mut exponent: i32 = 0;
+    while length > 2.0 {
+        // Find an approximation by repeated squaring of two.
+        let mut expincrement: i32 = 1;
+        let mut multiplier: f64 = 0.5;
+        while length * multiplier * multiplier > 1.0 {
+            expincrement *= 2;
+            multiplier *= multiplier;
+        }
+        // Reduce the value of `length', then iterate if necessary.
+        exponent += expincrement;
+        length *= multiplier;
+    }
+    if length == 0.0 {
+        exponent = 1023;
+    }
+    // `length' is approximately squareroot(2.0) to what exponent?
+    exponent = 2 * exponent + (length > SQUARE_ROOT_TWO) as i32;
+    // `exponent' is now in the range 0...2047 for IEEE double precision.
+    //   Choose a queue in the range 0...4095. The shortest edges have the
+    // highest priority (queue 4095).
+    if posexponent != 0 {
+        2047 - exponent
+    } else {
+        2048 + exponent
+    }
+}
 
 /// The standing bad-subseg work queue (the pool of C struct badsubseg
 /// rows, triangle.h:271-274, behind its Mesh field `badsubsegs`): the
@@ -286,6 +335,48 @@ impl BadTriangles {
     pub(crate) fn pool_bytes(&self) -> usize {
         self.pool.high_water() as usize * self.pool.stride() as usize * 8
     }
+
+    // The MT swap-in point (ADR 0005 section 6; issue #90 ticket (c)):
+    // the parallel claim-queue adapter (crate::parallel) drives the
+    // same bad-tri row linkage through the D35 par accessors of this
+    // pool; the serial adapter above stays untouched. The MT
+    // machinery (the bucket mutexes, the atomic lattice) lives in
+    // crate::parallel - this seam owns the rows, the swap-in point.
+
+    /// Open the pool's D35 store for the parallel claim-queue phase
+    /// (the scheduler's serial side, `&mut`; mesh/pool.rs
+    /// WordPool::mt_open).
+    // (issue #90 transitional state: the scheduler's phase-open /
+    // phase-exit calls land in the integration commits of this rung;
+    // until then the claim-queue tests are the caller.)
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_open(&mut self) -> MtViewSnapshot {
+        self.pool.mt_open()
+    }
+
+    /// As `mt_open` (phase exit; WordPool::mt_close, the store's
+    /// handed-row reconciliation).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_close(&mut self, rows: usize) {
+        self.pool.mt_close(rows);
+    }
+
+    /// The parallel-path bad-tri row-word read through the D35 store
+    /// (MtStore::par_word; this pool's stride geometry).
+    pub(crate) fn par_word(&self, id: u32, slot: usize, snapshot: &MtViewSnapshot) -> u64 {
+        self.pool
+            .mt
+            .par_word(id, slot, snapshot, self.pool.stride() as usize)
+    }
+
+    /// The parallel-path bad-tri row-word write (MtStore::par_set_word;
+    /// the claim-queue adapter's next-link writes, under its bucket
+    /// mutex).
+    pub(crate) fn par_set_word(&self, id: u32, slot: usize, w: u64, snapshot: &MtViewSnapshot) {
+        self.pool
+            .mt
+            .par_set_word(id, slot, w, snapshot, self.pool.stride() as usize)
+    }
 }
 
 impl Mesh {
@@ -333,44 +424,10 @@ impl Mesh {
         // Determine the appropriate queue to put the bad triangle into.
         //   Recall that the key is the square of its shortest edge length.
         let key = self.bad_tri_key(badtri);
-        let (mut length, posexponent) = if key == 0.0 {
-            (0.0, 0)
-        } else if key >= 1.0 {
-            (key, 1)
-        } else {
-            // `badtri->key' is 2.0 to a negative exponent, so we'll record
-            //   that fact and use the reciprocal of `badtri->key',
-            //   which is > 1.0.
-            (1.0 / key, 0)
-        };
-        // `length' is approximately 2.0 to what exponent?  The following code
-        //   determines the answer in time logarithmic in the exponent.
-        let mut exponent: i32 = 0;
-        while length > 2.0 {
-            // Find an approximation by repeated squaring of two.
-            let mut expincrement: i32 = 1;
-            let mut multiplier: f64 = 0.5;
-            while length * multiplier * multiplier > 1.0 {
-                expincrement *= 2;
-                multiplier *= multiplier;
-            }
-            // Reduce the value of `length', then iterate if necessary.
-            exponent += expincrement;
-            length *= multiplier;
-        }
-        if length == 0.0 {
-            exponent = 1023;
-        }
-        // `length' is approximately squareroot(2.0) to what exponent?
-        exponent = 2 * exponent + (length > SQUARE_ROOT_TWO) as i32;
-        // `exponent' is now in the range 0...2047 for IEEE double precision.
-        //   Choose a queue in the range 0...4095.  The shortest edges have the
-        //   highest priority (queue 4095).
-        let queuenumber: i32 = if posexponent != 0 {
-            2047 - exponent
-        } else {
-            2048 + exponent
-        };
+        // the shared ladder (bad_tri_queue_number above; identical
+        // arithmetic for the serial lattice and the parallel claim
+        // queue, issue #90 ticket (c))
+        let queuenumber = bad_tri_queue_number(key);
 
         // Are we inserting into an empty queue?
         if self.badtriangles.queuefront[queuenumber as usize] == NULL_ROW {
@@ -458,6 +515,50 @@ impl Mesh {
                 self.badtriangles.nextnonemptyq[self.badtriangles.firstnonemptyq as usize];
         }
         Some(result)
+    }
+
+    // The MT swap-in point of the standing-queue seam (ADR 0005
+    // section 6; issue #90 ticket (c)): the parallel claim-queue
+    // adapter (crate::parallel) routes its bad-tri row linkage
+    // through these `&self` par accessors and the D35 store view of
+    // the pool behind this seam. The serial adapter above is
+    // untouched; T=1 never reaches these methods.
+
+    /// Open the badtriang pool's D35 store for the parallel phase (the
+    /// scheduler's serial side, `&mut`).
+    // (issue #90 transitional state: the scheduler's phase-open /
+    // phase-exit calls land in the integration commits of this rung;
+    // until then the claim-queue tests are the caller.)
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn bad_tri_mt_open(&mut self) -> MtViewSnapshot {
+        self.badtriangles.mt_open()
+    }
+
+    /// As `bad_tri_mt_open` (phase exit; the store's handed-row
+    /// reconciliation, WordPool::mt_close).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn bad_tri_mt_close(&mut self, rows: usize) {
+        self.badtriangles.mt_close(rows);
+    }
+
+    /// The parallel-path bad-tri row-word read (the chokepoint
+    /// discipline holds under MT: no code outside the bad_tri_*
+    /// accessors touches a pool word; the claim-queue adapter's
+    /// next-link and key reads route here).
+    pub(crate) fn par_bad_tri_word(&self, id: u32, slot: usize, snapshot: &MtViewSnapshot) -> u64 {
+        self.badtriangles.par_word(id, slot, snapshot)
+    }
+
+    /// The parallel-path bad-tri row-word write (the claim-queue
+    /// adapter's next-link writes, under its bucket mutex).
+    pub(crate) fn par_set_bad_tri_word(
+        &self,
+        id: u32,
+        slot: usize,
+        w: u64,
+        snapshot: &MtViewSnapshot,
+    ) {
+        self.badtriangles.par_set_word(id, slot, w, snapshot)
     }
 }
 

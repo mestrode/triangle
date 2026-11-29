@@ -32,8 +32,11 @@
 
 use crate::mesh::handles::NULL_ROW;
 use crate::mesh::pool::{MtStore, MtViewSnapshot, Oom, WordPool};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::RwLock;
+use crate::mesh::queues::bad_tri_queue_number;
+use crate::mesh::Mesh;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
 // ---------------------------------------------------------------------
 // The claim sidecar (issue #90 ticket (c), ADR 0005 section 6)
@@ -454,6 +457,288 @@ impl Telemetry {
 // scoped-thread tests double as the Miri MT subset's members.
 // ---------------------------------------------------------------------
 
+// ---------------------------------------------------------------------
+// The parallel claim queues (issue #90 ticket (c), ADR 0005 section 6)
+// ---------------------------------------------------------------------
+
+/// The bucket count of C's lattice (triangle.h:502-505, D4): 4096 size
+/// buckets keyed by the square of the shortest edge.
+const BAD_TRI_BUCKETS: usize = 4096;
+
+/// One bucket's intrusive list state (C's per-bucket queuefront /
+/// queuetail pair): the front and tail bad-tri row ids over the
+/// existing row linkage - the next link is word 5 of the badtriang
+/// row (mesh/slots.rs, D4's u32 row-id mirror of C's nexttriang
+/// pointer), never a queue-owned node.
+struct BucketState {
+    front: u32,
+    tail: u32,
+}
+
+/// The concurrent claim queue of BadTriangles on the parallel path (ADR
+/// 0005 section 6, the core swap-in): C's shape kept - badtriang rows
+/// in the pool (payload words opaque per ADR 0003 section 4), the
+/// intrusive nexttriang links, the 4096 size buckets,
+/// worst-bucket-first pops (C's dequeuebadtriang 1835: the
+/// highest-priority nonempty bucket, C's firstnonemptyq, holds the
+/// currently-worst small-edge triangles). Parallel shape: one mutex
+/// per bucket guards the intrusive list; the firstnonemptyq /
+/// nextnonemptyq bookkeeping is an atomic lattice exactly mirroring
+/// C's linkage pattern (`occupied` shadows C's queuefront-null test),
+/// and the compound lattice transitions serialize on the lattice
+/// mutex. Lock order is bucket -> lattice, always. The chain
+/// invariant (occupied exactly == in the chain) keeps both of C's
+/// lattice walks correct under concurrency; a pop from a stale head snapshot
+/// is schedule-tolerant refinement ordering (the structural band of
+/// ADR 0005 section 3), and the predecessor walk on the stale
+/// bucket's emptying unlink restores the chain permutation.
+/// Deliberately not built (ADR 0005 section 6): per-worker replica
+/// queues with a global ordering.
+pub(crate) struct BadTriClaimQueue {
+    /// C m->queuefront[4096] / m->queuetail[4096]: one mutex-guarded
+    /// intrusive list per bucket over the existing row linkage.
+    buckets: Vec<Mutex<BucketState>>,
+    /// C m->firstnonemptyq: the highest-priority nonempty bucket, -1
+    /// when all queues are empty (atomic: the pop's head snapshot).
+    firstnonemptyq: AtomicI32,
+    /// C m->nextnonemptyq[4096]: the next lower-priority nonempty
+    /// bucket after each nonempty bucket (the atomic lattice).
+    nextnonemptyq: Box<[AtomicI32]>,
+    /// The occupancy shadow of C's queuefront-null test: written only
+    /// under the lattice mutex (a bucket's empty/nonempty transition),
+    /// read on the lattice's empty-insert walk.
+    occupied: Box<[AtomicBool]>,
+    /// The compound-transition mutex of the lattice (bucket -> lattice
+    /// is the only lock order this queue ever takes).
+    lattice: Mutex<()>,
+    /// The count of queued rows (the scheduler's drain predicate).
+    live_rows: AtomicU64,
+}
+
+impl BadTriClaimQueue {
+    /// C: the queuefront sweep and firstnonemptyq reset of
+    /// enforcequality (triangle.c:7559-7561, all queues empty) - the
+    /// parallel-path twin of BadTriangles::reset, taken by the
+    /// scheduler at phase open.
+    pub(crate) fn new() -> BadTriClaimQueue {
+        BadTriClaimQueue {
+            buckets: (0..BAD_TRI_BUCKETS)
+                .map(|_| {
+                    Mutex::new(BucketState {
+                        front: NULL_ROW,
+                        tail: NULL_ROW,
+                    })
+                })
+                .collect(),
+            firstnonemptyq: AtomicI32::new(-1),
+            nextnonemptyq: (0..BAD_TRI_BUCKETS).map(|_| AtomicI32::new(-1)).collect(),
+            occupied: (0..BAD_TRI_BUCKETS)
+                .map(|_| AtomicBool::new(false))
+                .collect(),
+            lattice: Mutex::new(()),
+            live_rows: AtomicU64::new(0),
+        }
+    }
+
+    /// C: enqueuebadtriang (triangle.c:1714-1795) over the bucket
+    /// mutexes. The row's payload words (the key included) are
+    /// already written through the D35 store when this is called -
+    /// the parallel enqueue mirror fills the row, then links it; the
+    /// queue number comes from the seam's shared ladder
+    /// (mesh/queues.rs bad_tri_queue_number: identical bucketing by
+    /// construction). The empty-insert lattice bookkeeping is C's
+    /// pattern verbatim under the lattice mutex (`occupied` in the
+    /// queuefront-null test's role), taken while the bucket lock is
+    /// held - the lock order bucket -> lattice, and the transition
+    /// empty -> nonempty is atomic with the chain link-in.
+    pub(crate) fn enqueue(&self, mesh: &Mesh, snapshot: &MtViewSnapshot, row: u32) {
+        let key = f64::from_bits(mesh.par_bad_tri_word(row, 1, snapshot));
+        let queuenumber = bad_tri_queue_number(key);
+        debug_assert!(
+            queuenumber >= 0 && (queuenumber as usize) < BAD_TRI_BUCKETS,
+            "the C ladder's domain is the 4096 buckets"
+        );
+        let q = queuenumber as usize;
+        let mut bucket = self.buckets[q].lock().unwrap_or_else(|e| e.into_inner());
+        let was_empty = bucket.front == NULL_ROW;
+        if was_empty {
+            // Put the bad triangle at the beginning of the (empty)
+            // queue.
+            bucket.front = row;
+        } else {
+            // Add the bad triangle to the end of an already nonempty
+            // queue.
+            mesh.par_set_bad_tri_word(bucket.tail, 5, row as u64, snapshot);
+        }
+        // Maintain a pointer to the last triangle of the queue.
+        bucket.tail = row;
+        // Newly enqueued bad triangle has no successor in the queue.
+        mesh.par_set_bad_tri_word(row, 5, NULL_ROW as u64, snapshot);
+        self.live_rows.fetch_add(1, Ordering::Release);
+        if was_empty {
+            let _lattice = self.lattice.lock().unwrap_or_else(|e| e.into_inner());
+            // Will this become the highest-priority queue?
+            if queuenumber > self.firstnonemptyq.load(Ordering::Relaxed) {
+                // Yes, this is the highest-priority queue.
+                self.nextnonemptyq[q].store(
+                    self.firstnonemptyq.load(Ordering::Relaxed),
+                    Ordering::Relaxed,
+                );
+                self.firstnonemptyq.store(queuenumber, Ordering::Release);
+            } else {
+                // No, this is not the highest-priority queue. Find
+                // the queue with next higher priority. The walk
+                // terminates: this branch runs only below a
+                // higher-priority head, and the head is occupied (the
+                // chain invariant).
+                let mut i = queuenumber + 1;
+                while !self.occupied[i as usize].load(Ordering::Relaxed) {
+                    i += 1;
+                }
+                // Mark the newly nonempty queue as following a
+                // higher-priority queue.
+                self.nextnonemptyq[q].store(
+                    self.nextnonemptyq[i as usize].load(Ordering::Relaxed),
+                    Ordering::Relaxed,
+                );
+                self.nextnonemptyq[i as usize].store(queuenumber, Ordering::Relaxed);
+            }
+            self.occupied[q].store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// C: dequeuebadtriang (triangle.c:1835-1859) over the bucket
+    /// mutexes: pop the front row of the highest-priority nonempty
+    /// bucket. The C NULL returns mirror as None (the -1 and 4096
+    /// sentinels of D4); the row's payload words stay intact for the
+    /// taker's staleness revalidation and star claim. A head snapshot
+    /// can go stale between the load and the bucket lock; a drained
+    /// head is always advanced by its emptier while holding that
+    /// very bucket's lock, so the revalidation retry observes the
+    /// new head and the loop makes progress.
+    pub(crate) fn pop(&self, mesh: &Mesh, snapshot: &MtViewSnapshot) -> Option<u32> {
+        loop {
+            let head = self.firstnonemptyq.load(Ordering::Acquire);
+            // If no queues are nonempty, return None (C's first
+            // guard; the 4096 sentinel of D4 rides the same range
+            // test).
+            if !(0..BAD_TRI_BUCKETS as i32).contains(&head) {
+                return None;
+            }
+            let mut bucket = self.buckets[head as usize]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            // Revalidate under the bucket lock: a drained bucket is
+            // never the live head (its emptier advanced the head
+            // under this very lock), so this retry reads the new
+            // head.
+            if bucket.front == NULL_ROW {
+                continue;
+            }
+            // Remove the triangle from the queue.
+            let result = bucket.front;
+            let next = mesh.par_bad_tri_word(result, 5, snapshot) as u32;
+            bucket.front = next;
+            self.live_rows.fetch_sub(1, Ordering::Release);
+            // If this queue is now empty, unlink it from the lattice
+            // chain under the lattice mutex (still holding the
+            // bucket lock: the lock order bucket -> lattice). The
+            // live head follows C's firstnonemptyq advance; a
+            // stale-head pop (a higher-priority enqueue raced the
+            // snapshot) walks to the drained bucket's predecessor
+            // and splices it out, keeping the chain's permutation
+            // invariant.
+            if next == NULL_ROW {
+                bucket.tail = NULL_ROW;
+                let _lattice = self.lattice.lock().unwrap_or_else(|e| e.into_inner());
+                self.occupied[head as usize].store(false, Ordering::Relaxed);
+                if self.firstnonemptyq.load(Ordering::Relaxed) == head {
+                    self.firstnonemptyq.store(
+                        self.nextnonemptyq[head as usize].load(Ordering::Relaxed),
+                        Ordering::Release,
+                    );
+                } else {
+                    let mut p = self.firstnonemptyq.load(Ordering::Relaxed);
+                    while self.nextnonemptyq[p as usize].load(Ordering::Relaxed) != head {
+                        p = self.nextnonemptyq[p as usize].load(Ordering::Relaxed);
+                    }
+                    self.nextnonemptyq[p as usize].store(
+                        self.nextnonemptyq[head as usize].load(Ordering::Relaxed),
+                        Ordering::Relaxed,
+                    );
+                }
+            }
+            return Some(result);
+        }
+    }
+
+    /// The count of queued rows (the scheduler's drain predicate; the
+    /// serial twin is the badtriang pool's live_count).
+    pub(crate) fn live_rows(&self) -> u64 {
+        self.live_rows.load(Ordering::Acquire)
+    }
+}
+
+/// The parallel BadSubsegs discipline (ADR 0005 section 6): the same
+/// claim-queue treatment on ONE mutex-guarded FIFO - the volume is
+/// small (subseg splits enqueue bad triangles into the claim queue
+/// and the adjacent star work rides that path), so one list
+/// suffices. The FIFO carries row ids only (the payload words stay
+/// behind the bad_sub_seg_* accessors of the chokepoint, read by the
+/// claiming worker); the serial adapter (the pool traversal of the
+/// standing-queue seam, mesh/queues.rs) is untouched. flipstackers
+/// and viri stay serial - the phase-serial sandwich (this rung's
+/// issue #90 ruling).
+pub(crate) struct BadSubsegFifo {
+    /// The one mutex-guarded FIFO list of badsubseg row ids (C's
+    /// badsubseg rows carry no intrusive link, so the FIFO holds the
+    /// ids).
+    queue: Mutex<VecDeque<u32>>,
+    /// The count of queued rows (the drain predicate).
+    live: AtomicU64,
+}
+
+impl BadSubsegFifo {
+    /// The empty FIFO at phase open (the parallel twin of the
+    /// traversal start of the serial adapter).
+    pub(crate) fn new() -> BadSubsegFifo {
+        BadSubsegFifo {
+            queue: Mutex::new(VecDeque::new()),
+            live: AtomicU64::new(0),
+        }
+    }
+
+    /// Push one badsubseg row id at the FIFO's back (the
+    /// mutex-guarded enqueue).
+    pub(crate) fn push(&self, id: u32) {
+        self.queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back(id);
+        self.live.fetch_add(1, Ordering::Release);
+    }
+
+    /// Pop the FIFO's front row id (the mutex-guarded dequeue; the
+    /// taker's staleness revalidation happens on the row's words,
+    /// behind the chokepoint).
+    pub(crate) fn pop(&self) -> Option<u32> {
+        let id = self
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front();
+        if id.is_some() {
+            self.live.fetch_sub(1, Ordering::Release);
+        }
+        id
+    }
+
+    /// The count of queued rows (the drain predicate).
+    pub(crate) fn live_rows(&self) -> u64 {
+        self.live.load(Ordering::Acquire)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,5 +965,260 @@ mod tests {
         assert_eq!(t.claim_conflicts.load(Ordering::Relaxed), 1);
         assert_eq!(t.aborted_claims.load(Ordering::Relaxed), 1);
         assert_eq!(t.re_enqueues.load(Ordering::Relaxed), 1);
+    }
+
+    // ------------------------------------------------------------------
+    // The parallel claim queues (issue #90 ticket (c), ADR 0005
+    // section 6): by construction against the seam's shared ladder -
+    // never via the C oracle.
+    // ------------------------------------------------------------------
+
+    use crate::options::Behavior;
+
+    /// ADR 0005 section 8's auto-Send+Sync ruling of the Mesh handle
+    /// (and of the D35 store), pinned by construction: the
+    /// shared-refinement claims ride exactly this.
+    #[test]
+    fn mesh_handle_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Mesh>();
+        assert_send_sync::<MtStore>();
+    }
+
+    /// The claim-queue fixture: a Mesh whose badtriang pool carries
+    /// one payload-filled row per key (ids 1..=n; the pool has no
+    /// sentinel; the org word carries the row id as the marker), the
+    /// pool's D35 store opened for the parallel phase - exactly the
+    /// phase-open fill shape.
+    fn claim_mesh(b: &Behavior, keys: &[f64]) -> (Mesh, MtViewSnapshot, Vec<u32>) {
+        let mut m = Mesh::new(b, 16, 2, 0, 0).expect("mesh init");
+        let mut rows = Vec::new();
+        for (i, k) in keys.iter().enumerate() {
+            let row = m.bad_tri_alloc().expect("bad tri row");
+            assert_eq!(row, i as u32 + 1, "no sentinel: the ids run from 1");
+            m.set_bad_tri_key(row, *k);
+            m.set_bad_tri_org(row, row);
+            rows.push(row);
+        }
+        let snap = m.bad_tri_mt_open();
+        (m, snap, rows)
+    }
+
+    /// The drain order matches the serial lattice's (the C ladder,
+    /// shared): the keys of the popped rows come out smallest-first,
+    /// exactly the serial adapter's chain 4094 -> 2051 -> 2047 ->
+    /// 2046 -> 2044 of the mesh/queues.rs tests.
+    #[test]
+    fn claim_queue_drains_like_the_serial_lattice() {
+        let b = Behavior::default_form();
+        let keys = [0.0, 1.0, 4.0, 0.25, 2.0];
+        let (mut m, snap, rows) = claim_mesh(&b, &keys);
+        let q = BadTriClaimQueue::new();
+        for r in &rows {
+            q.enqueue(&m, &snap, *r);
+        }
+        assert_eq!(q.live_rows(), 5);
+        let drained: Vec<f64> = (0..5)
+            .map(|_| {
+                let r = q.pop(&m, &snap).expect("row");
+                f64::from_bits(m.par_bad_tri_word(r, 1, &snap))
+            })
+            .collect();
+        assert_eq!(drained, vec![0.0, 0.25, 1.0, 2.0, 4.0]);
+        assert_eq!(q.live_rows(), 0);
+        assert!(q.pop(&m, &snap).is_none());
+        // the close path hands the store back intact
+        m.bad_tri_mt_close(snap.rows());
+    }
+
+    /// FIFO within one bucket: same-key rows pop in insertion order
+    /// (the markers carry the ids).
+    #[test]
+    fn claim_queue_is_fifo_within_a_bucket() {
+        let b = Behavior::default_form();
+        let keys = [4.0, 4.0, 4.0];
+        let (m, snap, rows) = claim_mesh(&b, &keys);
+        let q = BadTriClaimQueue::new();
+        for r in &rows {
+            q.enqueue(&m, &snap, *r);
+        }
+        for expected in [1u32, 2, 3] {
+            let r = q.pop(&m, &snap).expect("row");
+            assert_eq!(m.par_bad_tri_word(r, 2, &snap) as u32, expected);
+        }
+        assert!(q.pop(&m, &snap).is_none());
+    }
+
+    /// Every row pops exactly once under two workers (Miri's thread
+    /// support validates the bucket/lattice discipline at the exact
+    /// level that matters, ADR 0005 section 4): the fill happens at
+    /// phase open (the sandwich), the workers only drain, each with
+    /// its own snapshot copy (the spawn-time hand-off).
+    #[test]
+    fn claim_queue_pops_every_row_once_under_two_workers() {
+        let b = Behavior::default_form();
+        let keys: Vec<f64> = (0..64)
+            .map(|i| [0.0, 1.0, 4.0, 0.25, 2.0, 9.0, 0.0625, 2.5][i % 8])
+            .collect();
+        let (m, snap, rows) = claim_mesh(&b, &keys);
+        let q = BadTriClaimQueue::new();
+        for r in &rows {
+            q.enqueue(&m, &snap, *r);
+        }
+        std::thread::scope(|s| {
+            let drained: Vec<Vec<u32>> = (0..2)
+                .map(|_| {
+                    // the spawn-time snapshot hand-off: one copy per
+                    // worker (MtViewSnapshot is Send, not Sync - it
+                    // is a one-thread cache by design)
+                    let my_snap = snap;
+                    let q = &q;
+                    let m = &m;
+                    s.spawn(move || {
+                        let mut got = Vec::new();
+                        while let Some(r) = q.pop(m, &my_snap) {
+                            got.push(r);
+                        }
+                        got
+                    })
+                })
+                .map(|h| h.join().expect("worker"))
+                .collect();
+            let mut all: Vec<u32> = drained.into_iter().flatten().collect();
+            assert_eq!(all.len(), 64, "every row popped");
+            all.sort_unstable();
+            let expected: Vec<u32> = (1..=64).collect();
+            assert_eq!(all, expected, "every row exactly once, no dups");
+        });
+        assert_eq!(q.live_rows(), 0);
+        assert!(q.pop(&m, &snap).is_none());
+    }
+
+    /// Concurrent enqueues from two workers fill the lattice safely:
+    /// every enqueued row is reachable, the bucket priority order
+    /// holds per key, and the total drains to the fill count (the
+    /// within-bucket order across threads is schedule-tolerant, the
+    /// structural band of ADR 0005 section 3).
+    #[test]
+    fn claim_queue_takes_concurrent_enqueues() {
+        let b = Behavior::default_form();
+        let keys: Vec<f64> = (0..48).map(|i| [1.0, 4.0, 0.25, 2.0][i % 4]).collect();
+        let (m, snap, rows) = claim_mesh(&b, &keys);
+        let q = BadTriClaimQueue::new();
+        let (left, right) = rows.split_at(24);
+        let left = left.to_vec();
+        let right = right.to_vec();
+        std::thread::scope(|s| {
+            // the spawn-time snapshot hand-off: one copy per
+            // worker (as above)
+            let h1 = {
+                let my_snap = snap;
+                let q = &q;
+                let m = &m;
+                s.spawn(move || {
+                    for r in left {
+                        q.enqueue(m, &my_snap, r);
+                    }
+                })
+            };
+            let h2 = {
+                let my_snap = snap;
+                let q = &q;
+                let m = &m;
+                s.spawn(move || {
+                    for r in right {
+                        q.enqueue(m, &my_snap, r);
+                    }
+                })
+            };
+            h1.join().expect("worker 1");
+            h2.join().expect("worker 2");
+        });
+        assert_eq!(q.live_rows(), 48);
+        let mut drained = Vec::new();
+        while let Some(r) = q.pop(&m, &snap) {
+            let key = f64::from_bits(m.par_bad_tri_word(r, 1, &snap));
+            drained.push(key);
+        }
+        assert_eq!(drained.len(), 48);
+        for (key, count) in [(0.25, 12usize), (1.0, 12), (2.0, 12), (4.0, 12)] {
+            assert_eq!(drained.iter().filter(|k| **k == key).count(), count);
+        }
+        // the priority order holds: every 0.25 precedes every 1.0,
+        // every 1.0 precedes every 2.0, every 2.0 precedes every 4.0
+        let rank = |k: f64| [0.25, 1.0, 2.0, 4.0].iter().position(|x| *x == k).unwrap();
+        let ranks: Vec<usize> = drained.iter().map(|k| rank(*k)).collect();
+        let mut sorted_ranks = ranks.clone();
+        sorted_ranks.sort_unstable();
+        assert_eq!(ranks, sorted_ranks, "the bucket priority order holds");
+    }
+
+    /// The release-everything / re-enqueue path (ticket (c)): a
+    /// popped row re-enters its bucket with payload and linkage
+    /// intact and pops again - the claim-failure retry shape.
+    #[test]
+    fn claim_queue_re_enqueues_a_popped_row_intact() {
+        let b = Behavior::default_form();
+        let keys = [1.0, 4.0];
+        let (m, snap, rows) = claim_mesh(&b, &keys);
+        let q = BadTriClaimQueue::new();
+        for r in &rows {
+            q.enqueue(&m, &snap, *r);
+        }
+        let first = q.pop(&m, &snap).expect("row");
+        assert_eq!(
+            m.par_bad_tri_word(first, 2, &snap) as u32,
+            1,
+            "the key-1.0 row is the head bucket's front"
+        );
+        // the claim failed: release and re-enqueue the same row;
+        // its key puts it back at the head bucket (C's priority, the
+        // shared ladder), so it pops again before the key-4.0 row
+        q.enqueue(&m, &snap, first);
+        let second = q.pop(&m, &snap).expect("row");
+        assert_eq!(second, 1, "the re-enqueued row returns to its head bucket");
+        assert_eq!(q.pop(&m, &snap), Some(2), "the lower-priority row follows");
+        assert_eq!(
+            f64::from_bits(m.par_bad_tri_word(first, 1, &snap)),
+            1.0,
+            "the payload survived the round trip"
+        );
+        assert!(q.pop(&m, &snap).is_none());
+    }
+
+    /// The one-mutex FIFO: push order holds under a single thread and
+    /// exactly-once under two workers.
+    #[test]
+    fn subseg_fifo_is_fifo_and_exactly_once_under_two_workers() {
+        let f = BadSubsegFifo::new();
+        for id in 1..=8u32 {
+            f.push(id);
+        }
+        assert_eq!(f.live_rows(), 8);
+        assert_eq!(
+            (0..4).filter_map(|_| f.pop()).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4],
+            "the front half drains in push order"
+        );
+        std::thread::scope(|s| {
+            let drained: Vec<Vec<u32>> = (0..2)
+                .map(|_| {
+                    let f = &f;
+                    s.spawn(move || {
+                        let mut got = Vec::new();
+                        while let Some(id) = f.pop() {
+                            got.push(id);
+                        }
+                        got
+                    })
+                })
+                .map(|h| h.join().expect("worker"))
+                .collect();
+            let mut all: Vec<u32> = drained.into_iter().flatten().collect();
+            all.sort_unstable();
+            assert_eq!(all, vec![5, 6, 7, 8], "each remaining id exactly once");
+        });
+        assert_eq!(f.live_rows(), 0);
+        assert!(f.pop().is_none());
     }
 }
