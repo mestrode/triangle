@@ -30,6 +30,9 @@
 // only the tests exercise this module.)
 #![cfg_attr(not(test), allow(dead_code))]
 
+#[cfg(feature = "acute")] // C-parity: the aCute machinery rides
+// the crate's one feature gate (ADR 0009)
+use crate::acute::pool::AcutePool;
 use crate::mesh::handles::NULL_ROW;
 use crate::mesh::pool::{MtStore, MtViewSnapshot, Oom, WordPool};
 use crate::mesh::queues::bad_tri_queue_number;
@@ -739,6 +742,94 @@ impl BadSubsegFifo {
     }
 }
 
+// ---------------------------------------------------------------------
+// The derived worker streams and the per-worker scratch (issue #90
+// ticket (d), ADR 0005 sections 6-7)
+// ---------------------------------------------------------------------
+
+/// A derived location-sample worker stream (D37, ADR 0005 section 7):
+/// the same LCG constants as the serial randomnation (mesh/util.rs,
+/// triangle.c:1521-1525) over a per-worker state, seeded from a fixed
+/// hash of the context seed with the worker key - the sampled
+/// starting triangles of jump-and-march stay independent of worker
+/// assignment while the serial sequence (Mesh::randomseed, D10)
+/// stays exactly C's. The RNG influences no output that structural
+/// validation observes (sort pivots affect cost, sampled starts
+/// affect walk length, never the located triangle); exact arithmetic
+/// decides the geometry.
+pub(crate) struct WorkerStream {
+    /// The stream's LCG state, always in the C domain [0, 714024]
+    /// (the serial field's invariant, kept at the derivation).
+    state: u64,
+}
+
+impl WorkerStream {
+    /// The spawn-time derivation (the scheduler hands one stream to
+    /// each worker): the SplitMix64 finish over the context seed
+    /// mixed with the worker key - a fixed, documented derivation,
+    /// not a randomness claim - reduced into the LCG's domain. The
+    /// key is offset by one so worker 0 never reproduces the raw
+    /// seed's neighborhood, and every worker of every T derives its
+    /// own sequence from the same context seed.
+    pub(crate) fn new(context_seed: u64, worker_key: u32) -> WorkerStream {
+        let mixed = context_seed ^ ((worker_key as u64 + 1) << 32);
+        // SplitMix64 (Steele, Lea & Flood; public domain): the fixed
+        // finalizer over the mixed word.
+        let mut z = mixed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        WorkerStream { state: z % 714025 }
+    }
+
+    /// The randomnation arithmetic verbatim (mesh/util.rs
+    /// random_below, triangle.c:1521-1525), over the stream's own
+    /// state: a bad but good-enough LCG, identical to C's.
+    pub(crate) fn random_below(&mut self, choices: u32) -> u64 {
+        self.state = (self.state * 1366 + 150889) % 714025;
+        self.state / (714025 / (choices as u64) + 1)
+    }
+
+    /// The test seam: a stream pinned to a raw LCG state (the
+    /// arithmetic-parity pin against mesh/util.rs's own pinned
+    /// values).
+    #[cfg(test)]
+    fn from_raw_state(state: u64) -> WorkerStream {
+        WorkerStream { state }
+    }
+}
+
+/// One worker's scratch (issue #90 ticket (d), ADR 0005 section 6):
+/// the per-worker aCute instance - the same eight-buffer shape as
+/// the mesh's acute_mem (acute/pool.rs, ADR 0009), one set per
+/// worker, only-grown (acute_pool_resize's only-if-smaller guard),
+/// zero-filled at resize - plus the worker's derived location-sample
+/// stream. No ids, no sharing (ADR 0005 section 6); the construction
+/// subtree streams of section 7 belong to ticket (b) and stay serial
+/// in this rung.
+#[cfg(feature = "acute")] // C-parity: the aCute machinery rides the
+                          // crate's one feature gate (ADR 0009)
+pub(crate) struct WorkerScratch {
+    /// The per-worker aCute scratch (the eight-buffer shape).
+    pub(crate) acute: AcutePool,
+    /// The worker's derived location-sample stream (D37).
+    pub(crate) stream: WorkerStream,
+}
+
+#[cfg(feature = "acute")]
+impl WorkerScratch {
+    /// The spawn-time construction: the acute pool at C's own
+    /// enforcequality lazy-init argument (n = 20, triangle.c:7538,
+    /// the dissolved eager-construction site D23) and the derived
+    /// stream from the phase's context seed with the worker key.
+    pub(crate) fn new(context_seed: u64, worker_key: u32) -> WorkerScratch {
+        WorkerScratch {
+            acute: AcutePool::new(20),
+            stream: WorkerStream::new(context_seed, worker_key),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1220,5 +1311,73 @@ mod tests {
         });
         assert_eq!(f.live_rows(), 0);
         assert!(f.pop().is_none());
+    }
+
+    // ------------------------------------------------------------------
+    // The derived worker streams and the per-worker scratch (issue #90
+    // ticket (d), ADR 0005 sections 6-7): by construction, the values
+    // pinned against mesh/util.rs's own construction pins.
+    // ------------------------------------------------------------------
+
+    /// The derivation is per-worker and deterministic: the same
+    /// (seed, key) pair reproduces its sequence exactly, different
+    /// keys derive different sequences from the same seed.
+    #[test]
+    fn worker_streams_derive_per_worker_and_reproduce() {
+        let mut a = WorkerStream::new(1, 0);
+        let mut b = WorkerStream::new(1, 0);
+        let mut c = WorkerStream::new(1, 1);
+        let seq_a: Vec<u64> = (0..5).map(|_| a.random_below(1000)).collect();
+        let seq_b: Vec<u64> = (0..5).map(|_| b.random_below(1000)).collect();
+        let seq_c: Vec<u64> = (0..5).map(|_| c.random_below(1000)).collect();
+        assert_eq!(seq_a, seq_b, "the same (seed, key) reproduces exactly");
+        assert_ne!(
+            seq_a, seq_c,
+            "a different worker key derives a different sequence"
+        );
+    }
+
+    /// The arithmetic is randomnation verbatim: pinned against the
+    /// same raw state mesh/util.rs's test pins (state 1 -> first draw
+    /// 152255 -> 152255 / 2 = 76127).
+    #[test]
+    fn worker_stream_matches_the_serial_lcg_arithmetic() {
+        let mut s = WorkerStream::from_raw_state(1);
+        assert_eq!(s.random_below(714025), 76127);
+        // second draw: state (152255 * 1366 + 150889) % 714025
+        let second_state = (152255u64 * 1366 + 150889) % 714025;
+        assert_eq!(s.random_below(714025), second_state / 2);
+    }
+
+    /// The per-worker aCute scratch: one eight-buffer shape per
+    /// worker, only-grown, zero-filled at resize (the D24 zero fill,
+    /// acute_pool_resize's only-if-smaller guard).
+    #[cfg(feature = "acute")]
+    #[test]
+    fn worker_scratch_is_per_worker_and_only_grown() {
+        use crate::acute::pool::acute_pool_resize;
+        let mut s1 = WorkerScratch::new(1, 0);
+        let mut s2 = WorkerScratch::new(1, 1);
+        // C's enforcequality lazy-init argument (n = 20, acute.c:25):
+        // the size-dependent buffers start at 2n / 2n*20+40.
+        assert_eq!(s1.acute.size, 20);
+        assert_eq!(s1.acute.petalx.len(), 40);
+        assert_eq!(s1.acute.wedges.len(), 2 * 20 * 20 + 40);
+        // the growth is only-if-smaller and zero-filled
+        acute_pool_resize(50, &mut s1.acute);
+        assert_eq!(s1.acute.size, 50);
+        assert_eq!(s1.acute.wedges.len(), 2 * 50 * 20 + 40);
+        assert!(s1.acute.wedges.iter().all(|v| *v == 0.0));
+        assert_eq!(s1.acute.petalx.len(), 100);
+        acute_pool_resize(30, &mut s1.acute);
+        assert_eq!(s1.acute.size, 50, "the resize never shrinks");
+        assert_eq!(s1.acute.wedges.len(), 2040);
+        // the two workers' pools are disjoint instances and their
+        // streams derive differently (the per-worker shape, no
+        // sharing; fixed inputs, so the comparison is deterministic)
+        assert_eq!(s2.acute.wedges.len(), 840);
+        let seq1: Vec<u64> = (0..5).map(|_| s1.stream.random_below(1000)).collect();
+        let seq2: Vec<u64> = (0..5).map(|_| s2.stream.random_below(1000)).collect();
+        assert_ne!(seq1, seq2, "the scratch instances carry their own streams");
     }
 }
