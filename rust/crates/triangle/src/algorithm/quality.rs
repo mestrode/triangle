@@ -14,8 +14,9 @@
 //! seam, mesh/queues.rs (issue #74); the badtriang row accessors live in
 //! mesh/slots.rs.
 //! dequeuebadtriang's consumer is enforcequality, which landed with
-//! algorithm/algorithm/refine.rs; the ahead-of-use dead_code blanket is removed with that
-//! PR (every item of this module now has its production consumer).
+//! algorithm/algorithm/refine.rs; the ahead-of-use dead_code blanket was
+//! removed with that PR (every item of this module now has its
+//! production consumer).
 
 use std::f64::consts::PI;
 

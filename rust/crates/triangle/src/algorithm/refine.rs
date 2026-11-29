@@ -49,12 +49,14 @@ pub(crate) fn tally_encroached_subsegs(m: &mut Mesh, b: &Behavior) -> Result<(),
 ///
 /// The only C call site sits in splittriangle's _DEBUG tail
 /// (triangle.c:7510), which the pinned oracle build compiles out; the
-/// port mirrors the compiled-out call (the tail keeps its branch shape),
-/// so the 1:1 body is ahead-of-use until the CLI stdout wiring calls it.
+/// port mirrors the compiled-out call (the tail keeps its branch shape
+/// with no call here, exactly like the measured C build).
 #[allow(dead_code)]
-// C-parity: the only call site (triangle.c:7510) is
+// parity-kept: the only C call site (triangle.c:7510) is
 // _DEBUG-gated and compiled out of the pinned oracle
-// build; the verbatim body awaits the CLI wiring.
+// build; no live caller in this fork's build, C's
+// included - the verbatim body is the parity landing
+// of C's own compiled-out function.
 #[allow(clippy::print_with_newline)] // C-parity: the two printfs verbatim (triangle.c:7156-7157)
 pub(crate) fn precision_error() {
     print!("Try increasing the area criterion and/or reducing the minimum\n");
@@ -566,9 +568,6 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
 /// (triangle.c:7653) mirrors as the oracle address order (ADR 0003
 /// section 5's output-visible sites). Moved from just before C's Array
 /// I/O banner for cohesion with the quality stage that calls it.
-#[allow(dead_code)] // C-parity: the only call site is triangle_mesh_create
-                    // (triangle_api.c:256), which awaits the ioarrays phase;
-                    // the 1:1 body is ahead-of-use until that shell lands.
 pub(crate) fn high_order(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
     // The following line ensures that dead items in the pool of nodes
     // cannot be allocated for the extra nodes associated with high order

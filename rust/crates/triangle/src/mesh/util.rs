@@ -5,13 +5,6 @@
 //! owned per-run field Mesh::randomseed (deviation D10: seeded 1 by
 //! triangleinit, triangle.c:1502), so a run's determinism is owned by its
 //! mesh and two independent meshes never share a sequence.
-//!
-//! Stage-1 note: consumers of these functions are algorithm/algorithm/locate.rs and
-//! algorithm/algorithm/transform.rs (this PR) and later algorithm/algorithm/delaunay.rs/algorithm/segments.rs/algorithm/algorithm/refine.rs; the
-//! whole current call graph sits below not-yet-landed modules, so the
-//! blanket below silences the ahead-of-use dead_code and is removed as the
-//! remaining consumers land.
-#![allow(dead_code)]
 
 use crate::mesh::Mesh;
 

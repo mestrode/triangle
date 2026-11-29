@@ -26,11 +26,6 @@
 //! - The statistics counters are the four struct-mesh longs
 //!   (triangle.h:538-546, i64 in the port), incremented here and zeroed
 //!   by Mesh::new.
-//!
-//! The blanket below silences ahead-of-use dead_code until the Delaunay /
-//! quality /construct modules that call these rows land; lift per
-//! consumer.
-#![allow(dead_code)]
 
 use crate::mesh::Mesh;
 use crate::options::Behavior;
@@ -49,6 +44,10 @@ struct PredConsts {
     /// Used to split REAL factors for exact multiplication (C splitter).
     splitter: f64,
     /// Floating-point machine epsilon (C epsilon).
+    #[allow(dead_code)] // C epsilon global (predicates.c:15): C's reads sit inside
+    // exactinit (predicates.c:220-229), where this port computes
+    // the bounds from the loop local; the stored field is the
+    // parity landing of the C global.
     epsilon: f64,
     resulterrbound: f64,
     ccwerrboundA: f64,

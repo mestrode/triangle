@@ -35,10 +35,7 @@
 //!
 //! The behavior fields the init functions read arrive on the normalized
 //! Behavior (options.rs): Mesh::new takes &Behavior exactly where C's
-//! construction path would read its context-owned behavior struct. The
-//! blanket below silences ahead-of-use dead_code until the consuming
-//! modules land.
-#![allow(dead_code)]
+//! construction path would read its context-owned behavior struct.
 
 use crate::mesh::handles::{encode, encode_subseg, Osub, Otri, DUMMY_SUB, DUMMY_TRI, NULL_ROW};
 use crate::mesh::pool::{Oom, WordPool};
@@ -56,9 +53,11 @@ const VIRUS_PER_BLOCK: i32 = 1020;
 const FLIP_STACKER_PER_BLOCK: i32 = 252;
 const SPLAY_NODE_PER_BLOCK: i32 = 508;
 
-/// C: struct mesh (triangle.h:476). Only the fields the landed functions
-/// need exist at this stage; the rest of the C field set (bounds, counters,
-/// queues, the quality scratch) lands with the modules that own their rows.
+/// C: struct mesh (triangle.h:476). The field set covers the C field set:
+/// the queue lattice lives inside BadTriangles (mesh/queues.rs), the C
+/// index fields are the shape structs (tri_shape/vertex_shape), the dummy
+/// rows are the reserved ids of mesh/handles.rs, and acute_mem rides the
+/// acute feature (D23).
 pub(crate) struct Mesh {
     /// The mesh pools (C field names; all one uniform WordPool type, ADR
     /// 0003 section 1) and the two standing queues (the badsubseg and
@@ -104,19 +103,15 @@ pub(crate) struct Mesh {
     pub(crate) xminextreme: f64,
     /// C m->undeads (triangle.h:520, int to i32): duplicate vertices
     /// moved to the graveyard (type UNDEADVERTEX); counted by
-    /// divconqdelaunay (algorithm/algorithm/delaunay.rs) and later by sweeplinedelaunay and
-    /// the quality rows. Never read before the first write; the
-    /// #[allow(dead_code)] mirrors the hullsize/cyclefail convention (the
-    /// every-build readers land with later rows).
-    #[allow(dead_code)]
+    /// divconqdelaunay and sweeplinedelaunay (algorithm/algorithm/delaunay.rs)
+    /// and the segment/reconstruct rows (algorithm/segments.rs, input.rs);
+    /// read by the marshal vertex-count row (io/marshal.rs) and the
+    /// statistics (api.rs). Never read before the first write.
     pub(crate) undeads: i32,
     /// C m->inelements (triangle.h:516): number of input triangles (the
-    /// .ele count). Written by reconstruct (triangle.c:5498); read by the
-    /// statistics rows that land with the later slices. Never read
-    /// before the first write in the pipeline; the #[allow(dead_code)]
-    /// mirrors the hullsize/cyclefail convention (the every-build
-    /// readers land with later rows).
-    #[allow(dead_code)]
+    /// .ele count). Written by reconstruct (triangle.c:5498); read by
+    /// reconstruct's element-insertion loop (algorithm/segments.rs).
+    /// Never read before the first write in the pipeline.
     pub(crate) inelements: i32,
     /// C m->insegments (triangle.h:517): number of input PSLG segments
     /// (the .poly count). Written by reconstruct (triangle.c:5519) and
@@ -179,19 +174,19 @@ pub(crate) struct Mesh {
     pub(crate) checkquality: bool,
     /// C m->cyclefail (triangle.h:534): did vertex insertion start
     /// flipping edges in circles? Set by insertvertex (triangle.c:3165),
-    /// read by the statistics rows when they land.
-    #[allow(dead_code)]
+    /// read by the flip-cycle abort checks of the segment-insert and
+    /// quality rows (algorithm/segments.rs, algorithm/refine.rs).
     pub(crate) cyclefail: bool,
     /// C m->hullsize (triangle.h:525): number of edges in the convex
     /// hull; insertvertex increments it on boundary-edge splits
-    /// (triangle.c:3012). Read by the statistics rows when they land.
-    #[allow(dead_code)]
+    /// (triangle.c:3012) and reconstruct stores the counted hull
+    /// (algorithm/segments.rs). Read by the edges accounting and the
+    /// statistics rows (api.rs).
     pub(crate) hullsize: i64,
     /// C m->edges (triangle.h:521): the running edge count the
     /// statistics row reads; the writers are the triangle_api.c entry
-    /// points (252-253 create, 326-327 load, 354-355 refine). The
-    /// refine writer is live (api.rs Mesh::refine); create and load
-    /// await the ioarrays phase, so the field stays 0 on their meshes.
+    /// points (252-253 create, 326-327 load, 354-355 refine), all live
+    /// in api.rs.
     pub(crate) edges: i64,
     /// C m->lastflip (triangle.h:509): the head of the stack of recently
     /// flipped triangles (struct flipstacker *; a flipstackers row id

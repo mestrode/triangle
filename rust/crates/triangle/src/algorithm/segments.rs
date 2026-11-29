@@ -50,12 +50,6 @@
 //! - No direct randomnation draws live in this module; the
 //!   determinism-critical locate()/insertvertex() draws underneath
 //!   are the landed ones under the D10 per-run seed.
-//!
-//! Stage-1 note: the consumers of this module are reachable only
-//! through the api.rs entry points, which stay scaffolded until the
-//! refine slice lands; the blanket below silences that ahead-of-use
-//! dead_code and is removed when the scaffolding is consumed.
-#![allow(dead_code)]
 
 use crate::algorithm::locate::{locate, LocateResult};
 use crate::algorithm::transform::{insert_subseg, insert_vertex, InsertVertexResult};
@@ -1819,17 +1813,6 @@ mod tests {
         Behavior {
             poly,
             usesegments: poly,
-            ..Behavior::default_form()
-        }
-    }
-
-    /// A Behavior the -r reconstruct path runs under: refine implies
-    /// usesegments even without -p (the raw delaunay rows must carry
-    /// the subseg slots reconstruct's vertex-stack pun borrows).
-    fn behavior_refine() -> Behavior {
-        Behavior {
-            refine: true,
-            usesegments: true,
             ..Behavior::default_form()
         }
     }

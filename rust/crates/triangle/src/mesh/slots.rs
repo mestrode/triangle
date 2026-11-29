@@ -61,11 +61,6 @@
 //! lifecycle rows per the mapping); its pool fields are pub(crate) for the
 //! constructors there, with the chokepoint contract - only this module calls
 //! the pools' word/set_word/alloc/dealloc - enforced by review convention.
-//!
-//! Stage-1 note: consumers of these methods are the not-yet-transliterated
-//! core modules per the mapping; the blanket below silences ahead-of-use
-//! dead_code and is lifted as those modules land.
-#![allow(dead_code)]
 
 use crate::mesh::handles::{
     decode, decode_subseg, encode, encode_subseg, Osub, Otri, DUMMY_SUB, DUMMY_TRI,
@@ -266,6 +261,10 @@ impl Mesh {
     /// Invariants (ADR 0002 section 3): the group range `edge < 3` (c)
     /// debug_asserted here; slot-role, range (a) and the null
     /// discipline (b) ride tri_slot.
+    #[cfg(test)]
+    // test-seam: construction-test read accessor; production reads
+    // go through the decoded/typed forms (the set_* mirror is
+    // production-live)
     #[inline]
     pub(crate) fn tri_neighbor_word(&self, t: u32, edge: usize) -> u64 {
         debug_assert!(edge < 3, "triangle neighbor edge {} out of group", edge);
@@ -289,6 +288,10 @@ impl Mesh {
     /// debug_asserted here; slot-role, range (a) and the null discipline
     /// (b) ride tri_slot (the NULL vertex slots are data, exactly like
     /// C).
+    #[cfg(test)]
+    // test-seam: construction-test read accessor; production reads
+    // go through the decoded/typed forms (the set_* mirror is
+    // production-live)
     #[inline]
     pub(crate) fn tri_vertex_word(&self, t: u32, corner: usize) -> u64 {
         debug_assert!(corner < 3, "triangle vertex corner {} out of group", corner);
@@ -364,6 +367,10 @@ impl Mesh {
     /// Invariants (ADR 0002 section 3): the group range `side < 2` (c)
     /// debug_asserted here; slot-role, range (a) and the null
     /// discipline (b) ride sub_slot.
+    #[cfg(test)]
+    // test-seam: construction-test read accessor; production reads
+    // go through the decoded/typed forms (the set_* mirror is
+    // production-live)
     #[inline]
     pub(crate) fn sub_neighbor_word(&self, s: u32, side: usize) -> u64 {
         debug_assert!(side < 2, "subseg neighbor side {} out of group", side);
@@ -386,6 +393,10 @@ impl Mesh {
     /// Invariants (ADR 0002 section 3): the group range `i < 4` (c)
     /// debug_asserted here; slot-role, range (a) and the null
     /// discipline (b) ride sub_slot.
+    #[cfg(test)]
+    // test-seam: construction-test read accessor; production reads
+    // go through the decoded/typed forms (the set_* mirror is
+    // production-live)
     #[inline]
     pub(crate) fn sub_vertex_word(&self, s: u32, i: usize) -> u64 {
         debug_assert!(i < 4, "subseg vertex index {} out of group", i);
@@ -408,6 +419,10 @@ impl Mesh {
     /// Invariants (ADR 0002 section 3): the group range `side < 2` (c)
     /// debug_asserted here; slot-role, range (a) and the null
     /// discipline (b) ride sub_slot.
+    #[cfg(test)]
+    // test-seam: construction-test read accessor; production reads
+    // go through the decoded/typed forms (the set_* mirror is
+    // production-live)
     #[inline]
     pub(crate) fn sub_tri_word(&self, s: u32, side: usize) -> u64 {
         debug_assert!(side < 2, "subseg triangle side {} out of group", side);
@@ -748,6 +763,8 @@ impl Mesh {
 
     /// The in-place mirror of dprev; the decode invariants (ADR 0002
     /// section 3 a/b) ride symself.
+    #[allow(dead_code)] // parity-kept: the C anchor dprevself (triangle.h) has no
+                        // live caller in this fork's build either
     pub(crate) fn dprev_self(&self, o: &mut Otri) {
         o.lnext_self();
         self.sym_self(o);
@@ -755,6 +772,8 @@ impl Mesh {
 
     /// C rnext (triangle.h:824): sym, lnextself, symself.
     /// Invariants (ADR 0002 section 3 a/b): ride the sym decodes.
+    #[allow(dead_code)] // parity-kept: the C anchor rnext (triangle.h) has no live
+                        // caller in this fork's build either
     pub(crate) fn rnext(&self, o: Otri) -> Otri {
         let mut t = self.sym(o);
         t.lnext_self();
@@ -764,6 +783,8 @@ impl Mesh {
 
     /// The in-place mirror of rnext; the decode invariants (ADR 0002
     /// section 3 a/b) ride symself.
+    #[allow(dead_code)] // parity-kept: the C anchor rnextself (triangle.h) has no
+                        // live caller in this fork's build either
     pub(crate) fn rnext_self(&self, o: &mut Otri) {
         self.sym_self(o);
         o.lnext_self();
@@ -772,6 +793,8 @@ impl Mesh {
 
     /// C rprev (triangle.h:832): sym, lprevself, symself.
     /// Invariants (ADR 0002 section 3 a/b): ride the sym decodes.
+    #[allow(dead_code)] // parity-kept: the C anchor rprev (triangle.h) has no live
+                        // caller in this fork's build either
     pub(crate) fn rprev(&self, o: Otri) -> Otri {
         let mut t = self.sym(o);
         t.lprev_self();
@@ -781,6 +804,8 @@ impl Mesh {
 
     /// The in-place mirror of rprev; the decode invariants (ADR 0002
     /// section 3 a/b) ride symself.
+    #[allow(dead_code)] // parity-kept: the C anchor rprevself (triangle.h) has no
+                        // live caller in this fork's build either
     pub(crate) fn rprev_self(&self, o: &mut Otri) {
         self.sym_self(o);
         o.lprev_self();
@@ -958,6 +983,9 @@ impl Mesh {
 
     /// The in-place mirror of spivot; the same invariants (ADR 0002
     /// section 3 a/b) fire here on the decoded handle.
+    #[allow(dead_code)]
+    // parity-kept: the C anchor spivotself (triangle.h) has no
+    // live caller in this fork's build either
     #[inline]
     pub(crate) fn pivot_subseg_self(&self, o: &mut Osub) {
         *o = decode_subseg(self.sub_slot(o.ss, o.orient as usize));
@@ -968,6 +996,9 @@ impl Mesh {
     /// Invariants (ADR 0002 section 3): null (b) at the sdecode; the
     /// decoded row id inside the subseg pool id space (a) - debug_asserted
     /// here at the chokepoint.
+    #[allow(dead_code)]
+    // parity-kept: the C anchor snext (triangle.h) has no live
+    // caller in this fork's build either (comments aside)
     #[inline]
     pub(crate) fn next_subseg(&self, o: Osub) -> Osub {
         let n = decode_subseg(self.sub_slot(o.ss, 1 - o.orient as usize));

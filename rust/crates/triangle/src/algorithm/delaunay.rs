@@ -65,16 +65,10 @@
 //!   where C's `return hulledges` (triangle.c:5448) continues the
 //!   value flow, so hullsize and every success-path observable stay
 //!   1:1 (D8's rung-2 resolution).
-//! - Mesh::hyperbolacount/circletopcount and Mesh::xminextreme arrive
-//!   with part 2 as landed fields (incremented exactly at C's sites;
-//!   xminextreme written by the transfernodes row, io/arrays.rs, which
-//!   lands later; the zero superset until then is D11).
-//!
-//! Stage-1 note: the consumers of this module are reachable only through
-//! the api.rs entry points, which stay scaffolded until algorithm/segments.rs
-//! lands; the blanket below silences that ahead-of-use dead_code and is
-//! removed when the scaffolding is consumed.
-#![allow(dead_code)]
+//! - Mesh::hyperbolacount/circletopcount and Mesh::xminextreme are
+//!   landed fields (incremented exactly at C's sites; xminextreme
+//!   written by the transfernodes row, io/arrays.rs; the
+//!   zero-initialization superset of C's read-before-write is D11).
 
 use crate::algorithm::transform::{flip, insert_vertex, InsertVertexResult};
 use crate::mesh::handles::{decode, encode, Otri, DUMMY_TRI, NULL_ROW};
@@ -2672,8 +2666,8 @@ mod tests {
     // =====================================================================
 
     /// transfernodes' bounds role (triangle.c:7753-7754, the ioarrays
-    /// row, not landed): the input bounds and xminextreme exactly as
-    /// that row will write them.
+    /// row, io/arrays.rs): the input bounds and xminextreme exactly as
+    /// that row writes them.
     fn set_bounds(m: &mut Mesh, pts: &[(f64, f64)]) {
         let mut xmin = f64::INFINITY;
         let mut xmax = f64::NEG_INFINITY;

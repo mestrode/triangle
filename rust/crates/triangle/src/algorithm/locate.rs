@@ -8,12 +8,6 @@
 //! WordPool::block_base_id: first item of block 0 = the first fresh row id,
 //! plus the sample index (D4: ids replace the raw addresses; identical
 //! arithmetic).
-//!
-//! Stage-1 note: consumers of these functions are algorithm/algorithm/transform.rs (this PR:
-//! insertvertex) and later algorithm/segments.rs/algorithm/algorithm/refine.rs; the current call graph
-//! sits below not-yet-landed modules, so the blanket below silences the
-//! ahead-of-use dead_code and is removed as the remaining consumers land.
-#![allow(dead_code)]
 
 use crate::mesh::handles::{Otri, DUMMY_SUB, DUMMY_TRI};
 use crate::mesh::util::{random_below, vertex_coords};
