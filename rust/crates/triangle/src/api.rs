@@ -751,44 +751,176 @@ impl Mesh {
 
 // The read wrappers of triangle_api.c (493-555): C opens the file
 // ("r"), runs the reader, closes it, and answers TRI_FILE_OPEN when
-// fopen returned NULL. The port's wrappers keep exactly that shape:
-// File::open (its error wraps into Error::Io, carrying the real
-// io::Error, richer than C's bare code; D31's equivalence class)
-// plus one call into the intake seam (io/intake.rs, issue #78) -
-// one deep module behind the four readers, owning the
-// parse-plus-convert work and the triangle-io error mapping, the
-// neutral triangle-io types invisible at its interface. TRI_FILE_READ
+// fopen returned NULL. The port's read surface is two-layered since
+// the reader sink rung (ADR 0008): the public sink forms (the
+// read_*_from twins below) take the already open stream - the
+// read-side twin of the write side's six writer sinks, so in-memory
+// bytes (Cursor, sockets, pipes) feed the readers exactly like the
+// writers - and run one call into the intake seam (io/intake.rs,
+// issue #78), the one deep module behind the four readers, owning
+// the parse-plus-convert work and the triangle-io error mapping,
+// the neutral triangle-io types invisible at its interface. The
+// filename forms are thin adapters over the sink forms: File::open
+// (its error wraps into Error::Io, carrying the real io::Error,
+// richer than C's bare code; D31's equivalence class) plus one
+// delegation - no parse logic lives in the adapters. TRI_FILE_READ
 // (a fgets NULL) surfaces as Error::Io with the same io::Error
 // payload and the raw -1 TODO failures as Error::Input with the
 // funnel arm's exact TRI_FAILURE payload (the issue #70 mapping,
 // owned by intake.rs); the public error surface is unchanged.
 
-/// triangle_read_nodes (triangle_api.c:493-508).
+/// triangle_read_nodes (triangle_api.c:493-508). The filename form:
+/// the thin adapter over the sink form below (ADR 0008) - the open
+/// (C's fopen, TRI_FILE_OPEN on NULL) is its only own responsibility,
+/// everything after is the sink form's delegation into the intake
+/// seam.
 pub fn read_nodes(
     nodefilename: &str,
     io: &mut MeshInput,
     firstnode: &mut i32,
 ) -> Result<(), Error> {
-    let file = std::fs::File::open(nodefilename).map_err(Error::Io)?;
-    crate::io::intake::read_nodes(file, io, firstnode)
+    let mut file = std::fs::File::open(nodefilename).map_err(Error::Io)?;
+    read_nodes_from(&mut file, io, firstnode)
 }
 
-/// triangle_read_poly (triangle_api.c:509-523).
+/// The sink form of triangle_read_nodes (triangle_api.c:493-508):
+/// the C function opens the file and answers TRI_FILE_OPEN when
+/// fopen returned NULL; this form receives the already open stream -
+/// the read-side twin of the write side's writer sinks - and runs
+/// the identical parse-and-convert through the intake seam
+/// (io/intake.rs). The asserted values are pinned by construction,
+/// never via the C oracle; the example is feature-independent (no
+/// acute-gated calls), so both feature settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n";
+/// let mut input = MeshInput::default();
+/// let mut firstnode = -1;
+/// triangle::api::read_nodes_from(
+///     &mut std::io::Cursor::new(src),
+///     &mut input,
+///     &mut firstnode,
+/// )
+/// .expect("read_nodes_from");
+/// assert_eq!(input.points.len(), 3);
+/// assert_eq!(input.points[2].x, 0.0);
+/// assert_eq!(input.points[2].y, 1.0);
+/// assert_eq!(input.attributes_per_point, 0);
+/// assert_eq!(firstnode, 0);
+/// ```
+pub fn read_nodes_from(
+    r: &mut dyn std::io::Read,
+    io: &mut MeshInput,
+    firstnode: &mut i32,
+) -> Result<(), Error> {
+    crate::io::intake::read_nodes(r, io, firstnode)
+}
+
+/// triangle_read_poly (triangle_api.c:509-523). The filename form:
+/// the thin adapter over the sink form below (ADR 0008).
 pub fn read_poly(polyfilename: &str, io: &mut MeshInput, firstnode: &mut i32) -> Result<(), Error> {
-    let file = std::fs::File::open(polyfilename).map_err(Error::Io)?;
-    crate::io::intake::read_poly(file, io, firstnode)
+    let mut file = std::fs::File::open(polyfilename).map_err(Error::Io)?;
+    read_poly_from(&mut file, io, firstnode)
 }
 
-/// triangle_read_elements (triangle_api.c:525-539).
+/// The sink form of triangle_read_poly (triangle_api.c:509-523):
+/// the C function opens the file; this form receives the already
+/// open stream - the read-side twin of the write side's writer
+/// sinks - and runs the identical parse-and-convert through the
+/// intake seam (io/intake.rs). The asserted values are pinned by
+/// construction, never via the C oracle; the example is
+/// feature-independent (no acute-gated calls), so both feature
+/// settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"3 2 0 0\n1 0.0 0.0\n2 1.0 0.0\n3 0.0 1.0\n3 0\n1 1 2\n2 2 3\n3 3 1\n1\n1 0.5 0.5\n0\n";
+/// let mut input = MeshInput::default();
+/// let mut firstnode = -1;
+/// triangle::api::read_poly_from(&mut std::io::Cursor::new(src), &mut input, &mut firstnode)
+///     .expect("read_poly_from");
+/// assert_eq!(input.points.len(), 3);
+/// assert_eq!(input.segments, vec![[1, 2], [2, 3], [3, 1]]);
+/// // the zero marker flag reads no markers, so the list stays empty
+/// assert!(input.segment_markers.is_empty());
+/// assert_eq!(input.holes.len(), 1);
+/// assert_eq!(input.holes[0].x, 0.5);
+/// assert_eq!(input.holes[0].y, 0.5);
+/// assert_eq!(firstnode, 1);
+/// ```
+pub fn read_poly_from(
+    r: &mut dyn std::io::Read,
+    io: &mut MeshInput,
+    firstnode: &mut i32,
+) -> Result<(), Error> {
+    crate::io::intake::read_poly(r, io, firstnode)
+}
+
+/// triangle_read_elements (triangle_api.c:525-539). The filename
+/// form: the thin adapter over the sink form below (ADR 0008).
 pub fn read_elements(elefilename: &str, io: &mut MeshInput) -> Result<(), Error> {
-    let file = std::fs::File::open(elefilename).map_err(Error::Io)?;
-    crate::io::intake::read_elements(file, io)
+    let mut file = std::fs::File::open(elefilename).map_err(Error::Io)?;
+    read_elements_from(&mut file, io)
 }
 
-/// triangle_read_area (triangle_api.c:541-555).
+/// The sink form of triangle_read_elements (triangle_api.c:525-539):
+/// the C function opens the file; this form receives the already
+/// open stream - the read-side twin of the write side's writer
+/// sinks - and runs the identical parse-and-convert through the
+/// intake seam (io/intake.rs). The asserted values are pinned by
+/// construction, never via the C oracle; the example is
+/// feature-independent (no acute-gated calls), so both feature
+/// settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"2 3 0\n1 0 1 2\n2 1 2 3\n";
+/// let mut input = MeshInput::default();
+/// triangle::api::read_elements_from(&mut std::io::Cursor::new(src), &mut input)
+///     .expect("read_elements_from");
+/// assert_eq!(input.corners_per_element, 3);
+/// assert_eq!(input.elements, vec![0, 1, 2, 1, 2, 3]);
+/// assert_eq!(input.attributes_per_element, 0);
+/// ```
+pub fn read_elements_from(r: &mut dyn std::io::Read, io: &mut MeshInput) -> Result<(), Error> {
+    crate::io::intake::read_elements(r, io)
+}
+
+/// triangle_read_area (triangle_api.c:541-555). The filename form:
+/// the thin adapter over the sink form below (ADR 0008).
 pub fn read_area(areafilename: &str, io: &mut MeshInput) -> Result<(), Error> {
-    let file = std::fs::File::open(areafilename).map_err(Error::Io)?;
-    crate::io::intake::read_area(file, io)
+    let mut file = std::fs::File::open(areafilename).map_err(Error::Io)?;
+    read_area_from(&mut file, io)
+}
+
+/// The sink form of triangle_read_area (triangle_api.c:541-555): the
+/// C function opens the file; this form receives the already open
+/// stream - the read-side twin of the write side's writer sinks -
+/// and runs the identical parse-and-convert through the intake seam
+/// (io/intake.rs). Like C, which reads io->numberoftriangles that
+/// the .ele read set, the .ele fill has to precede the .area read.
+/// The asserted values are pinned by construction, never via the C
+/// oracle; the example is feature-independent (no acute-gated
+/// calls), so both feature settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let elements = b"2 3 0\n1 0 1 2\n2 1 2 3\n";
+/// let areas = b"2\n1 0.25\n2\n";
+/// let mut input = MeshInput::default();
+/// triangle::api::read_elements_from(&mut std::io::Cursor::new(elements), &mut input)
+///     .expect("read_elements_from");
+/// triangle::api::read_area_from(&mut std::io::Cursor::new(areas), &mut input)
+///     .expect("read_area_from");
+/// assert_eq!(input.triangle_areas, vec![0.25, -1.0]);
+/// ```
+pub fn read_area_from(r: &mut dyn std::io::Read, io: &mut MeshInput) -> Result<(), Error> {
+    crate::io::intake::read_area(r, io)
 }
 
 #[cfg(test)]
@@ -796,6 +928,7 @@ mod tests {
     use super::*;
     use crate::input::{Hole, Region};
     use crate::options::Behavior;
+    use std::io::Cursor;
 
     fn empty_input() -> MeshInput {
         MeshInput::default()
@@ -1548,5 +1681,157 @@ mod tests {
         assert_eq!(core.vx_mark(v1), 1);
         assert_eq!(core.vx_mark(v2), 2);
         assert_eq!(core.vx_mark(v3), 3);
+    }
+
+    // ------------------------------------------------------------------
+    // The reader sink rung (ADR 0008): the adapter invariant - the
+    // same bytes once written to a temp file and read through the
+    // filename adapter, once fed through the sink form over a
+    // Cursor, produce identical MeshInput state, asserted field by
+    // field (MeshInput does not derive PartialEq). Pinned by
+    // construction, never via the C oracle. std-only machinery: a
+    // unique path under std::env::temp_dir() (process id suffix),
+    // removed at the end of each test, zero new dependencies.
+    // Nightly Miri runs an fs sandbox (std::fs::write is
+    // unsupported under isolation), so exactly these four tests
+    // carry #[cfg(not(miri))]; the sink forms doc tests stay
+    // unguarded.
+    // ------------------------------------------------------------------
+
+    /// The unique temp path of one adapter-invariant test.
+    fn temp_input_path(extension: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "triangle-read-sink-{}.{extension}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn nodes_filename_adapter_matches_the_sink_form() {
+        // The .node bytes: three vertices, one attribute, markers.
+        let src = "3 2 1 1\n\
+                   1 0.0 0.0 7.0 5\n\
+                   2 1.0 0.0 8.0 0\n\
+                   3 0.0 1.0 9.0 -3\n";
+        let path = temp_input_path("node");
+        std::fs::write(&path, src).expect("temp .node write");
+        let mut via_file = MeshInput::default();
+        let mut first_via_file = -1;
+        read_nodes(
+            path.to_str().expect("temp path is utf-8"),
+            &mut via_file,
+            &mut first_via_file,
+        )
+        .expect("read_nodes");
+        let mut via_sink = MeshInput::default();
+        let mut first_via_sink = -1;
+        read_nodes_from(
+            &mut Cursor::new(src.as_bytes()),
+            &mut via_sink,
+            &mut first_via_sink,
+        )
+        .expect("read_nodes_from");
+        std::fs::remove_file(&path).expect("temp .node cleanup");
+        assert_eq!(via_file.points, via_sink.points);
+        assert_eq!(via_file.point_attributes, via_sink.point_attributes);
+        assert_eq!(via_file.point_markers, via_sink.point_markers);
+        assert_eq!(via_file.attributes_per_point, via_sink.attributes_per_point);
+        assert_eq!(first_via_file, first_via_sink);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn poly_filename_adapter_matches_the_sink_form() {
+        // The .poly bytes: an embedded three-vertex section with
+        // markers, three segments with markers, one hole, no
+        // regions.
+        let src = "3 2 0 1\n\
+                   1 0.0 0.0 5\n\
+                   2 1.0 0.0 6\n\
+                   3 0.0 1.0 7\n\
+                   3 1\n\
+                   1 1 2 3\n\
+                   2 2 3 4\n\
+                   3 3 1 5\n\
+                   1\n\
+                   1 0.5 0.5\n\
+                   0\n";
+        let path = temp_input_path("poly");
+        std::fs::write(&path, src).expect("temp .poly write");
+        let mut via_file = MeshInput::default();
+        let mut first_via_file = -1;
+        read_poly(
+            path.to_str().expect("temp path is utf-8"),
+            &mut via_file,
+            &mut first_via_file,
+        )
+        .expect("read_poly");
+        let mut via_sink = MeshInput::default();
+        let mut first_via_sink = -1;
+        read_poly_from(
+            &mut Cursor::new(src.as_bytes()),
+            &mut via_sink,
+            &mut first_via_sink,
+        )
+        .expect("read_poly_from");
+        std::fs::remove_file(&path).expect("temp .poly cleanup");
+        assert_eq!(via_file.points, via_sink.points);
+        assert_eq!(via_file.point_markers, via_sink.point_markers);
+        assert_eq!(via_file.segments, via_sink.segments);
+        assert_eq!(via_file.segment_markers, via_sink.segment_markers);
+        assert_eq!(via_file.holes, via_sink.holes);
+        assert_eq!(via_file.regions, via_sink.regions);
+        assert_eq!(first_via_file, first_via_sink);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn elements_filename_adapter_matches_the_sink_form() {
+        // The .ele bytes: two triangles, three corners each, one
+        // attribute per element.
+        let src = "2 3 1\n1 0 1 2 7.5\n2 1 2 3 -8.0\n";
+        let path = temp_input_path("ele");
+        std::fs::write(&path, src).expect("temp .ele write");
+        let mut via_file = MeshInput::default();
+        read_elements(path.to_str().expect("temp path is utf-8"), &mut via_file)
+            .expect("read_elements");
+        let mut via_sink = MeshInput::default();
+        read_elements_from(&mut Cursor::new(src.as_bytes()), &mut via_sink)
+            .expect("read_elements_from");
+        std::fs::remove_file(&path).expect("temp .ele cleanup");
+        assert_eq!(via_file.corners_per_element, via_sink.corners_per_element);
+        assert_eq!(
+            via_file.attributes_per_element,
+            via_sink.attributes_per_element
+        );
+        assert_eq!(via_file.elements, via_sink.elements);
+        assert_eq!(via_file.element_attributes, via_sink.element_attributes);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn area_filename_adapter_matches_the_sink_form() {
+        // The .area bytes read after the .ele fill (the .ele reader
+        // set the element count and the corners pin, exactly where C
+        // reads io->numberoftriangles): the missing second area
+        // field stores -1.0 (triangle_io.c:865-867).
+        let elements = "2 3 0\n1 0 1 2\n2 1 2 3\n";
+        let areas = "2\n1 0.25\n2\n";
+        let path = temp_input_path("area");
+        std::fs::write(&path, areas).expect("temp .area write");
+        let mut via_file = MeshInput::default();
+        read_elements_from(&mut Cursor::new(elements.as_bytes()), &mut via_file)
+            .expect("read_elements_from");
+        read_area(path.to_str().expect("temp path is utf-8"), &mut via_file).expect("read_area");
+        let mut via_sink = MeshInput::default();
+        read_elements_from(&mut Cursor::new(elements.as_bytes()), &mut via_sink)
+            .expect("read_elements_from");
+        read_area_from(&mut Cursor::new(areas.as_bytes()), &mut via_sink).expect("read_area_from");
+        std::fs::remove_file(&path).expect("temp .area cleanup");
+        assert_eq!(via_file.elements, via_sink.elements);
+        assert_eq!(via_file.corners_per_element, via_sink.corners_per_element);
+        assert_eq!(via_file.triangle_areas, via_sink.triangle_areas);
+        assert_eq!(via_file.triangle_areas, vec![0.25, -1.0]);
     }
 }
