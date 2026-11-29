@@ -63,6 +63,10 @@ _Avoid_: writer bundle, I/O layer
 The parse-and-convert phase turning the four interchange files (.node/.poly/.ele/.area) into MeshInput behind one seam, owned by io/intake.rs; the readers of api.rs are filename adapters over it.
 _Avoid_: read layer, input loader
 
+**RefCell bridge**:
+The serial-era interior-mutability seam of the Mesh facade (D15): core and behavior behind RefCell, disciplined by api.rs's private access interface (three functions, one per borrow pattern); reentrancy through the public surface panics at the borrow by design; ADR 0005's Send + Sync rework supersedes it behind the same interface.
+_Avoid_: thread bridge, lock layer
+
 ## Data model
 
 **Packed handle**:
