@@ -77,6 +77,7 @@ Hybrid, decided and user-confirmed:
 - One private accessor chokepoint (mesh/slots.rs) is the only code touching pool storage: values in and out, no storage references escape, bounds-checked indexing, bit-exact conversions. Everything outside it is safe by construction.
 - Sentinels (dummytri/dummysub) become reserved fixed row ids, excluded from allocation, traversal and the dead stack (deviation D3). The dead stack threads u32 row ids through slot 0 (deviation D4); dead-detection keeps the C killtri NULL pattern.
 - Stage 1 unsafe: zero, enforced mechanically (unsafe_code = "forbid" workspace-wide). Invariants held by debug_asserts; the corpus runs under Miri. Any later unsafe is chokepoint-local and rung-gated (deviation D7; the single currently foreseen pocket is section 5.5).
+- Mesh's scalar state is grouped into seven plain data sub-structs by MT discipline - input, bounds, tallies, sizes, phase, search, infinite (ADR 0007) - state layout only, the flat C struct mesh mirrored semantically; the four flat fields (steinerleft, randomseed, lastflip, acute_mem) keep their own MT rulings.
 
 ### 5.3 Memory management - ADR 0003
 

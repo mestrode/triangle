@@ -67,6 +67,10 @@ _Avoid_: read layer, input loader
 The serial-era interior-mutability seam of the Mesh facade (D15): core and behavior behind RefCell, disciplined by api.rs's private access interface (three functions, one per borrow pattern); reentrancy through the public surface panics at the borrow by design; ADR 0005's Send + Sync rework supersedes it behind the same interface.
 _Avoid_: thread bridge, lock layer
 
+**State seam**:
+The seven plain data sub-structs of Mesh grouping its scalar fields by MT discipline (ADR 0007): input (InputShape), bounds (Bounds), tallies (PredTallies), sizes (SizeAccounting), phase (PhaseFlags), search (SearchState), infinite (InfiniteVertices); the four flat fields (steinerleft, randomseed, lastflip, acute_mem) keep their own MT rulings; MT swaps shard/atomic interiors behind these group boundaries without further relocation.
+_Avoid_: state bag, field groups, context struct
+
 ## Data model
 
 **Packed handle**:
