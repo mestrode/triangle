@@ -1255,13 +1255,7 @@ pub(crate) fn incircle(
 
 /// The tally-free core of `incircle` (the MT mirrors share this body;
 /// the serial wrapper above keeps the exact tally semantics).
-pub(crate) fn incircle_core(
-    b: &Behavior,
-    pa: Vertex,
-    pb: Vertex,
-    pc: Vertex,
-    pd: Vertex,
-) -> f64 {
+pub(crate) fn incircle_core(b: &Behavior, pa: Vertex, pb: Vertex, pc: Vertex, pd: Vertex) -> f64 {
     let adx = pa[0] - pd[0];
     let bdx = pb[0] - pd[0];
     let cdx = pc[0] - pd[0];
@@ -1849,35 +1843,6 @@ pub(crate) fn nonregular(
     }
 }
 
-/// The tally-free core of `nonregular` (the MT mirrors share this
-/// body; the serial wrapper above keeps its dispatch through the
-/// tallying wrappers, so the serial tally semantics are untouched).
-pub(crate) fn nonregular_core(
-    b: &Behavior,
-    pa: Vertex,
-    pb: Vertex,
-    pc: Vertex,
-    pd: Vertex,
-) -> f64 {
-    if b.weighted == 0 {
-        incircle_core(b, pa, pb, pc, pd)
-    } else if b.weighted == 1 {
-        orient3d_core(
-            b,
-            pa,
-            pb,
-            pc,
-            pd,
-            pa[0] * pa[0] + pa[1] * pa[1] - pa[2],
-            pb[0] * pb[0] + pb[1] * pb[1] - pb[2],
-            pc[0] * pc[0] + pc[1] * pc[1] - pc[2],
-            pd[0] * pd[0] + pd[1] * pd[1] - pd[2],
-        )
-    } else {
-        orient3d_core(b, pa, pb, pc, pd, pa[2], pb[2], pc[2], pd[2])
-    }
-}
-
 // ---------------------------------------------------------------------------
 // findcircumcenter
 // ---------------------------------------------------------------------------
@@ -1920,15 +1885,14 @@ pub(crate) fn find_circumcenter_core(
     let aodist = xao * xao + yao * yao;
     let dadist = (tdest[0] - tapex[0]) * (tdest[0] - tapex[0])
         + (tdest[1] - tapex[1]) * (tdest[1] - tapex[1]);
-    let denominator;
-    if b.noexact {
-        denominator = 0.5 / (xdo * yao - xao * ydo);
+    let denominator = if b.noexact {
+        0.5 / (xdo * yao - xao * ydo)
     } else {
         // Use the counterclockwise routine to ensure a positive (and
         // reasonably accurate) result, avoiding any possibility of
         // division by zero.
-        denominator = 0.5 / counterclockwise_core(b, tdest, tapex, torg);
-    }
+        0.5 / counterclockwise_core(b, tdest, tapex, torg)
+    };
     let mut dx = (yao * dodist - ydo * aodist) * denominator;
     let mut dy = (xdo * aodist - xao * dodist) * denominator;
 

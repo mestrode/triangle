@@ -15,8 +15,8 @@ use std::sync::Mutex;
 
 use crate::error::Error;
 use crate::mesh::handles::{
-    decode, decode_subseg, encode, encode_subseg, DUMMY_SUB, DUMMY_TRI, MINUS_ONE_MOD_3,
-    NULL_ROW, Osub, Otri, PLUS_ONE_MOD_3,
+    decode, decode_subseg, encode, encode_subseg, Osub, Otri, DUMMY_SUB, DUMMY_TRI,
+    MINUS_ONE_MOD_3, NULL_ROW, PLUS_ONE_MOD_3,
 };
 use crate::mesh::pool::{MtViewSnapshot, Oom};
 use crate::mesh::slots::{HalfWord, SUBSEG_MARK};
@@ -25,8 +25,7 @@ use crate::options::Behavior;
 use crate::predicates::Vertex;
 
 use super::{
-    merge_shards, BadSubsegFifo, BadTriClaimQueue, ClaimSidecar, PoolShard, Telemetry,
-    CLAIM_DEAD,
+    merge_shards, BadSubsegFifo, BadTriClaimQueue, ClaimSidecar, PoolShard, Telemetry, CLAIM_DEAD,
 };
 
 #[cfg(feature = "acute")]
@@ -78,6 +77,12 @@ impl From<Oom> for MirFail {
     }
 }
 
+impl From<Error> for MirFail {
+    fn from(e: Error) -> MirFail {
+        MirFail::Hard(e)
+    }
+}
+
 /// The phase-bound placeholder of the user callback's RefCell (D38):
 /// while the box rides the phase lock, the Behavior's RefCell holds
 /// this never-unsuitable stand-in; the phase tail restores the real
@@ -124,7 +129,9 @@ impl PhaseBehavior {
     /// normalized options (D38's storage bound; the box itself rides
     /// the phase lock of the shared state).
     pub(crate) fn new(b: &Behavior) -> PhaseBehavior {
-        PhaseBehavior { b: b.clone_for_mt() }
+        PhaseBehavior {
+            b: b.clone_for_mt(),
+        }
     }
 
     /// The per-item lend copy: the driver hands a mirror entry point
@@ -199,7 +206,10 @@ pub(crate) struct ParShared<'a> {
 
 impl<'a> ParShared<'a> {
     fn has_error(&self) -> bool {
-        self.error.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        self.error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     fn set_error(&self, e: Error) {
@@ -264,7 +274,7 @@ pub(crate) struct ParCtx<'w, 'a> {
     /// scratch, reset per item).
     flip_scratch: Vec<(u64, u32)>,
     /// The mirror of m->lastflip (the scratch's top index).
-    lastflip: u32,
+    pub(crate) lastflip: u32,
     /// The per-worker search state (the recenttri hint and the
     /// sampling counters).
     pub(crate) search: crate::mesh::SearchState,
@@ -387,7 +397,9 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         }
         // 4. roll the hull delta back.
         if self.hull_grows != 0 {
-            self.shared.hull_acc.fetch_sub(self.hull_grows, Ordering::Relaxed);
+            self.shared
+                .hull_acc
+                .fetch_sub(self.hull_grows, Ordering::Relaxed);
         }
         // 5. release the star.
         self.release_claims();
@@ -414,11 +426,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// The sidecar of a pool.
     pub(crate) fn sides(&self, pool: u8) -> &ClaimSidecar {
         &self.shared.sides[pool as usize]
-    }
-
-    /// The shard of a pool.
-    fn shard_mut(&mut self, pool: u8) -> &mut PoolShard {
-        &mut self.shards[pool as usize]
     }
 
     /// Claim one row if it is not already claimed by this item: the
@@ -482,16 +489,10 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 &self.snaps[POOL_VX as usize],
                 mesh.vertices.stride() as usize,
             ),
-            POOL_BADTRI => mesh.par_bad_tri_word(
-                id,
-                slot,
-                &self.snaps[POOL_BADTRI as usize],
-            ),
-            _ => mesh.badsubsegs.par_word(
-                id,
-                slot,
-                &self.snaps[POOL_BADSUB as usize],
-            ),
+            POOL_BADTRI => mesh.par_bad_tri_word(id, slot, &self.snaps[POOL_BADTRI as usize]),
+            _ => mesh
+                .badsubsegs
+                .par_word(id, slot, &self.snaps[POOL_BADSUB as usize]),
         }
     }
 
@@ -531,18 +532,12 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 &self.snaps[POOL_VX as usize],
                 mesh.vertices.stride() as usize,
             ),
-            POOL_BADTRI => mesh.par_set_bad_tri_word(
-                id,
-                slot,
-                w,
-                &self.snaps[POOL_BADTRI as usize],
-            ),
-            _ => mesh.badsubsegs.par_set_word(
-                id,
-                slot,
-                w,
-                &self.snaps[POOL_BADSUB as usize],
-            ),
+            POOL_BADTRI => {
+                mesh.par_set_bad_tri_word(id, slot, w, &self.snaps[POOL_BADTRI as usize])
+            }
+            _ => mesh
+                .badsubsegs
+                .par_set_word(id, slot, w, &self.snaps[POOL_BADSUB as usize]),
         }
     }
 
@@ -582,22 +577,15 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     fn sync_snap(&mut self, pool: u8) {
         let mesh = self.shared.mesh;
         let stale = match pool {
-            POOL_TRI => {
-                self.snaps[POOL_TRI as usize].epoch != mesh.triangles.mt.current_epoch()
-            }
-            POOL_SUB => {
-                self.snaps[POOL_SUB as usize].epoch != mesh.subsegs.mt.current_epoch()
-            }
-            POOL_VX => {
-                self.snaps[POOL_VX as usize].epoch != mesh.vertices.mt.current_epoch()
-            }
+            POOL_TRI => self.snaps[POOL_TRI as usize].epoch != mesh.triangles.mt.current_epoch(),
+            POOL_SUB => self.snaps[POOL_SUB as usize].epoch != mesh.subsegs.mt.current_epoch(),
+            POOL_VX => self.snaps[POOL_VX as usize].epoch != mesh.vertices.mt.current_epoch(),
             POOL_BADTRI => {
                 self.snaps[POOL_BADTRI as usize].epoch
                     != mesh.badtriangles.mt_store().current_epoch()
             }
             _ => {
-                self.snaps[POOL_BADSUB as usize].epoch
-                    != mesh.badsubsegs.mt_store().current_epoch()
+                self.snaps[POOL_BADSUB as usize].epoch != mesh.badsubsegs.mt_store().current_epoch()
             }
         };
         if stale {
@@ -612,12 +600,10 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                     self.snaps[POOL_VX as usize] = mesh.vertices.mt.refresh();
                 }
                 POOL_BADTRI => {
-                    self.snaps[POOL_BADTRI as usize] =
-                        mesh.badtriangles.mt_store().refresh();
+                    self.snaps[POOL_BADTRI as usize] = mesh.badtriangles.mt_store().refresh();
                 }
                 _ => {
-                    self.snaps[POOL_BADSUB as usize] =
-                        mesh.badsubsegs.mt_store().refresh();
+                    self.snaps[POOL_BADSUB as usize] = mesh.badsubsegs.mt_store().refresh();
                 }
             }
         }
@@ -663,12 +649,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 mesh.triangles.stride() as usize,
                 side,
             ),
-            POOL_SUB => shard.alloc(
-                &mesh.subsegs.mt,
-                snap,
-                mesh.subsegs.stride() as usize,
-                side,
-            ),
+            POOL_SUB => shard.alloc(&mesh.subsegs.mt, snap, mesh.subsegs.stride() as usize, side),
             POOL_VX => shard.alloc(
                 &mesh.vertices.mt,
                 snap,
@@ -826,7 +807,11 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     }
 
     pub(crate) fn set_org(&mut self, o: Otri, v: u32) {
-        self.set_tri_slot(o.tri, PLUS_ONE_MOD_3[o.orient as usize] as usize + 3, v as u64);
+        self.set_tri_slot(
+            o.tri,
+            PLUS_ONE_MOD_3[o.orient as usize] as usize + 3,
+            v as u64,
+        );
     }
 
     pub(crate) fn set_dest(&mut self, o: Otri, v: u32) {
@@ -840,30 +825,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     pub(crate) fn set_apex(&mut self, o: Otri, v: u32) {
         self.set_tri_slot(o.tri, o.orient as usize + 3, v as u64);
     }
-
-    /// The neighbor group (C tri[0..2]).
-    pub(crate) fn tri_neighbor_word(&self, t: u32, edge: usize) -> u64 {
-        debug_assert!(edge < 3, "triangle neighbor edge {} out of group", edge);
-        self.tri_slot(t, edge)
-    }
-
-    pub(crate) fn set_tri_neighbor_word(&mut self, t: u32, edge: usize, w: u64) {
-        debug_assert!(edge < 3, "triangle neighbor edge {} out of group", edge);
-        self.set_tri_slot(t, edge, w);
-    }
-
-    /// The subseg group (C tri[6..8], live under -p; the pool-declared
-    /// stride covers it exactly when the mesh uses segments).
-    pub(crate) fn tri_subseg_word(&self, t: u32, edge: usize) -> u64 {
-        debug_assert!(edge < 3, "triangle subseg edge {} out of group", edge);
-        self.tri_slot(t, 6 + edge)
-    }
-
-    pub(crate) fn set_tri_subseg_word(&mut self, t: u32, edge: usize, w: u64) {
-        debug_assert!(edge < 3, "triangle subseg edge {} out of group", edge);
-        self.set_tri_slot(t, 6 + edge, w);
-    }
-
     /// C sym / onext / oprev / dnext / dprev (mesh/slots.rs bodies
     /// verbatim over the claiming primitives; the row-in-space assert
     /// of the serial chokepoint becomes the claim-aware view assert).
@@ -923,22 +884,12 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.set_tri_slot(a.tri, a.orient as usize, ab);
         self.set_tri_slot(b.tri, b.orient as usize, ba);
     }
-
-    pub(crate) fn dissolve(&mut self, o: Otri) {
-        let dummy = encode(Otri {
-            tri: DUMMY_TRI,
-            orient: 0,
-        });
-        self.set_tri_slot(o.tri, o.orient as usize, dummy);
-    }
-
     /// The claim-aware view assert: the row must sit inside the
     /// snapshot's frontier (the serial debug_assert_row_in_space of
     /// the pool chokepoint; the MT view is the refreshed snapshot).
     fn debug_assert_tri_in_view(&self, t: u32) {
         debug_assert!(
-            t == DUMMY_TRI
-                || (t as usize) < self.snaps[POOL_TRI as usize].rows(),
+            t == DUMMY_TRI || (t as usize) < self.snaps[POOL_TRI as usize].rows(),
             "decoded triangle row {} outside the store view",
             t
         );
@@ -960,19 +911,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.debug_assert_sub_in_view(n.ss);
         n
     }
-
-    pub(crate) fn pivot_subseg_self(&self, o: &mut Osub) {
-        *o = decode_subseg(self.sub_slot(o.ss, o.orient as usize));
-        self.debug_assert_sub_in_view(o.ss);
-    }
-
-    /// C snext.
-    pub(crate) fn next_subseg(&self, o: Osub) -> Osub {
-        let n = decode_subseg(self.sub_slot(o.ss, 1 - o.orient as usize));
-        self.debug_assert_sub_in_view(n.ss);
-        n
-    }
-
     pub(crate) fn next_subseg_self(&self, o: &mut Osub) {
         *o = decode_subseg(self.sub_slot(o.ss, 1 - o.orient as usize));
         self.debug_assert_sub_in_view(o.ss);
@@ -1016,22 +954,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.set_sub_slot(a.ss, a.orient as usize, ab);
         self.set_sub_slot(b.ss, b.orient as usize, ba);
     }
-
-    pub(crate) fn dissolve_subseg(&mut self, o: Osub) {
-        let dummy = encode_subseg(Osub {
-            ss: DUMMY_SUB,
-            orient: 0,
-        });
-        self.set_sub_slot(o.ss, o.orient as usize, dummy);
-    }
-
-    /// C deadsubseg (the word-level idiom; the claim sidecar's DEAD
-    /// stamp is the authoritative MT state, this keeps the words
-    /// C-identical for the merge).
-    pub(crate) fn kill_subseg(&mut self, s: u32) {
-        self.set_sub_slot(s, 1, 0);
-    }
-
     /// C tspivot: the subsegment at the oriented edge.
     pub(crate) fn tri_subseg(&self, o: Otri) -> Osub {
         let word = self.tri_slot(o.tri, 6 + o.orient as usize);
@@ -1069,11 +991,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// C tsdissolve.
     pub(crate) fn dissolve_tri_subseg(&mut self, o: Otri) {
         self.set_tri_slot(o.tri, 6 + o.orient as usize, 0);
-    }
-
-    /// C ssdissolve.
-    pub(crate) fn dissolve_subseg_tri(&mut self, o: Osub) {
-        self.set_sub_slot(o.ss, 6 + o.orient as usize, 0);
     }
 
     /// The subseg boundary marker (C bnd_mark; the SUBSEG_MARK
@@ -1126,23 +1043,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         let w = self.vx_slot(v, shape.vtype.word);
         self.set_vx_slot(v, shape.vtype.word, HalfWord::merge_i32(w, shape.vtype, t));
     }
-
-    /// The vertex2tri word (-p; the transfernodes adjacency stack's
-    /// slot-role twin at the vertex row).
-    pub(crate) fn vx_2tri(&self, v: u32) -> u64 {
-        let shape = self.shared.mesh.vertex_shape;
-        match shape.v2tri {
-            Some(w) => self.vx_slot(v, w),
-            None => 0,
-        }
-    }
-
-    pub(crate) fn vx_set_2tri(&mut self, v: u32, w: u64) {
-        if let Some(slot) = self.shared.mesh.vertex_shape.v2tri {
-            self.set_vx_slot(v, slot, w);
-        }
-    }
-
     /// C: the vertex coordinate copy of the mirrors
     /// (mesh/util.rs vertex_coords; the [x, y, 0] view the predicates
     /// take).
@@ -1163,8 +1063,13 @@ impl<'w, 'a> ParCtx<'w, 'a> {
 
     // -- the pool alloc/dealloc twins -----------------------------------
 
-    /// C maketriangle (transform.rs): alloc plus the dummy fill.
-    pub(crate) fn make_triangle(&mut self, b: &PhaseBehavior) -> Result<Otri, MirFail> {
+    /// C maketriangle (transform.rs; the serial Mesh::make_triangle
+    /// call shape: the usesegments/vararea flags of the behavior).
+    pub(crate) fn make_triangle(
+        &mut self,
+        usesegments: bool,
+        vararea: bool,
+    ) -> Result<Otri, MirFail> {
         let t = self.shard_alloc(POOL_TRI)?;
         let dummy_tri = encode(Otri {
             tri: DUMMY_TRI,
@@ -1180,12 +1085,12 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         for corner in 0..3 {
             self.set_tri_slot(t, 3 + corner, NULL_ROW as u64);
         }
-        if b.usesegments {
+        if usesegments {
             for edge in 0..3 {
                 self.set_tri_slot(t, 6 + edge, dummy_sub);
             }
         }
-        if b.vararea {
+        if vararea {
             self.set_tri_area_bound(t, 0.0);
         }
         Ok(Otri { tri: t, orient: 0 })
@@ -1218,13 +1123,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             self.set_sub_slot(s, 6 + side, 0);
         }
         Ok(Osub { ss: s, orient: 0 })
-    }
-
-    /// The subseg kill (serial sub_dealloc: the deadsubseg idiom plus
-    /// the pool return).
-    pub(crate) fn sub_dealloc(&mut self, s: u32) {
-        self.set_sub_slot(s, 1, 0);
-        self.shard_dealloc(POOL_SUB, s);
     }
 
     pub(crate) fn vx_alloc(&mut self) -> Result<u32, MirFail> {
@@ -1311,9 +1209,48 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.shared.subseg_fifo.live_rows()
     }
 
+    /// The phase's live-triangle count (the serial
+    /// `m.triangles.live_count()` of locate's sampling schedule, over
+    /// the shared atomic).
+    pub(crate) fn live_tri_count(&self) -> i64 {
+        self.shared.live_tris.load(Ordering::Acquire)
+    }
+
+    /// The per-worker flip-scratch restart (the serial
+    /// Mesh::flip_restart twin; begin_item resets the same state per
+    /// item, this serves the in-body call sites).
+    pub(crate) fn flip_restart(&mut self) {
+        self.flip_scratch.clear();
+        self.lastflip = NULL_ROW;
+    }
+
+    /// The runtime-indexed triangle attribute word (C
+    /// attrib[nextras..]; the serial tri_attribute twin).
+    pub(crate) fn tri_attribute(&self, t: u32, attnum: usize) -> f64 {
+        f64::from_bits(self.tri_slot(t, self.shared.mesh.tri_shape.elemattribindex + attnum))
+    }
+
+    pub(crate) fn set_tri_attribute(&mut self, t: u32, attnum: usize, x: f64) {
+        let slot = self.shared.mesh.tri_shape.elemattribindex + attnum;
+        self.set_tri_slot(t, slot, x.to_bits());
+    }
+
+    /// The per-worker aCute scratch pool (the m.acute_mem twin; the
+    /// mirrors' swap-and-restore pattern rides the worker-local pool).
+    #[cfg(feature = "acute")]
+    pub(crate) fn scratch_acute(&mut self) -> &mut crate::acute::pool::AcutePool {
+        &mut self.scratch.acute
+    }
+
     // -- the predicate wrappers (the tally shards) -----------------------
 
-    pub(crate) fn counterclockwise(&mut self, b: &PhaseBehavior, pa: Vertex, pb: Vertex, pc: Vertex) -> f64 {
+    pub(crate) fn counterclockwise(
+        &mut self,
+        b: &PhaseBehavior,
+        pa: Vertex,
+        pb: Vertex,
+        pc: Vertex,
+    ) -> f64 {
         self.tallies.counterclockcount += 1;
         crate::predicates::counterclockwise_core(b, pa, pb, pc)
     }
@@ -1329,19 +1266,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.tallies.incirclecount += 1;
         crate::predicates::incircle_core(b, pa, pb, pc, pd)
     }
-
-    pub(crate) fn nonregular(
-        &mut self,
-        b: &PhaseBehavior,
-        pa: Vertex,
-        pb: Vertex,
-        pc: Vertex,
-        pd: Vertex,
-    ) -> f64 {
-        self.tallies.incirclecount += 1;
-        crate::predicates::nonregular_core(b, pa, pb, pc, pd)
-    }
-
     pub(crate) fn find_circumcenter(
         &mut self,
         b: &PhaseBehavior,
@@ -1520,11 +1444,6 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     pub(crate) fn bad_tri_poor_tri(&self, id: u32) -> u64 {
         self.word(POOL_BADTRI, id, 0)
     }
-
-    pub(crate) fn bad_tri_key(&self, id: u32) -> f64 {
-        f64::from_bits(self.word(POOL_BADTRI, id, 1))
-    }
-
     pub(crate) fn bad_tri_apex(&self, id: u32) -> u32 {
         self.word(POOL_BADTRI, id, 2) as u32
     }
@@ -1691,7 +1610,11 @@ fn worker_main(shared: &ParShared, worker_id: u32, cfg: PhaseBehavior) {
         t.circletopcount += ctx.tallies.circletopcount;
     }
     let out = ctx.shard_out();
-    shared.shard_outs.lock().unwrap_or_else(|e| e.into_inner()).push(out);
+    shared
+        .shard_outs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(out);
 }
 
 /// The parallel quality phase (the MT twin of refine.rs
@@ -1771,8 +1694,7 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
     let hull_base = m.sizes.hullsize;
     let user_box: Option<Box<dyn crate::options::Unsuitable + Send + Sync>> =
         b.user_func.as_ref().map(|slot| {
-            let noop: Box<dyn crate::options::Unsuitable + Send + Sync> =
-                Box::new(NoopUnsuitable);
+            let noop: Box<dyn crate::options::Unsuitable + Send + Sync> = Box::new(NoopUnsuitable);
             std::mem::replace(&mut *slot.borrow_mut(), noop)
         });
     let shared = ParShared {
@@ -1824,9 +1746,8 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
     // ---- the phase-close reads: everything the writebacks need
     //      leaves `shared` here; the shared reborrow of `m` ends
     //      before the stores close ----
-    let mut outs = std::mem::take(
-        &mut *shared.shard_outs.lock().unwrap_or_else(|e| e.into_inner()),
-    );
+    let mut outs =
+        std::mem::take(&mut *shared.shard_outs.lock().unwrap_or_else(|e| e.into_inner()));
     outs.sort_by_key(|o| o.key);
     let steiner_out = shared.steinerleft.load(Ordering::Acquire);
     let hull_delta = shared.hull_acc.load(Ordering::Acquire);
@@ -1900,7 +1821,9 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
         }
     }
     if cyclefail_out {
-        return Err(Error::SegmentRecovery(crate::error::SegmentRecoveryKind::Cycle));
+        return Err(Error::SegmentRecovery(
+            crate::error::SegmentRecoveryKind::Cycle,
+        ));
     }
     match error_out {
         Some(e) => Err(e),

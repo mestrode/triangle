@@ -562,6 +562,104 @@ impl Mesh {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The MT seam accessors of the two standing queues (issue #90 ticket
+// (c)): the scheduler's phase open/close, the dead-row bookkeeping and
+// the scoped-join merge route through the same private pool seam the
+// serial adapters use. The parallel claim-queue / FIFO adapters live in
+// crate::parallel; this seam owns the rows.
+// ---------------------------------------------------------------------------
+
+impl BadSubsegs {
+    /// Open the pool's D35 store for the parallel phase (the
+    /// scheduler's serial side; WordPool::mt_open).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_open(&mut self) -> MtViewSnapshot {
+        self.pool.mt_open()
+    }
+
+    /// As `mt_open` (phase exit; WordPool::mt_close).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_close(&mut self, rows: usize) {
+        self.pool.mt_close(rows);
+    }
+
+    /// The parallel-path badsubseg row-word read through the D35 store
+    /// (MtStore::par_word; this pool's stride geometry).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn par_word(&self, id: u32, slot: usize, snapshot: &MtViewSnapshot) -> u64 {
+        self.pool
+            .mt
+            .par_word(id, slot, snapshot, self.pool.stride() as usize)
+    }
+
+    /// The parallel-path badsubseg row-word write (MtStore::par_set_word).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn par_set_word(&self, id: u32, slot: usize, w: u64, snapshot: &MtViewSnapshot) {
+        self.pool
+            .mt
+            .par_set_word(id, slot, w, snapshot, self.pool.stride() as usize)
+    }
+
+    /// The pool's D35 store (the shard refills and the claim-queue
+    /// handoffs of the parallel phase).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_store(&self) -> &MtStore {
+        &self.pool.mt
+    }
+
+    /// The pool's row stride (the shard's word geometry).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn pool_stride(&self) -> u32 {
+        self.pool.stride()
+    }
+
+    /// The serial dead chain at the phase open (the scheduler stamps
+    /// the rows dead on the sidecar; WordPool::mt_serial_dead_rows).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_serial_dead_rows(&self) -> Vec<u32> {
+        self.pool.mt_serial_dead_rows()
+    }
+
+    /// The scoped-join merge (WordPool::mt_merge; the scheduler
+    /// concatenates the shards' dead stacks in deterministic owner
+    /// order).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_merge(&mut self, dead: &[u32], live_delta: i64, published: usize) {
+        self.pool.mt_merge(dead, live_delta, published);
+    }
+}
+
+impl BadTriangles {
+    /// The pool's D35 store (the shard refills and the claim-queue
+    /// handoffs of the parallel phase).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_store(&self) -> &MtStore {
+        &self.pool.mt
+    }
+
+    /// The pool's row stride (the shard's word geometry).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn pool_stride(&self) -> u32 {
+        self.pool.stride()
+    }
+
+    /// The serial dead chain at the phase open (the scheduler stamps
+    /// the rows dead on the sidecar; WordPool::mt_serial_dead_rows).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_serial_dead_rows(&self) -> Vec<u32> {
+        self.pool.mt_serial_dead_rows()
+    }
+
+    /// The scoped-join merge (WordPool::mt_merge; the scheduler
+    /// concatenates the shards' dead stacks in deterministic owner
+    /// order).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_merge(&mut self, dead: &[u32], live_delta: i64, published: usize) {
+        self.pool.mt_merge(dead, live_delta, published);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,104 +848,5 @@ mod tests {
         assert_eq!(m.badtriangles.firstnonemptyq, -1);
         assert!(m.dequeue_bad_triangle().is_none());
         assert_eq!(m.badtriangles.live_count(), 2, "the pool rows stay live");
-    }
-}
-
-
-// ---------------------------------------------------------------------------
-// The MT seam accessors of the two standing queues (issue #90 ticket
-// (c)): the scheduler's phase open/close, the dead-row bookkeeping and
-// the scoped-join merge route through the same private pool seam the
-// serial adapters use. The parallel claim-queue / FIFO adapters live in
-// crate::parallel; this seam owns the rows.
-// ---------------------------------------------------------------------------
-
-impl BadSubsegs {
-    /// Open the pool's D35 store for the parallel phase (the
-    /// scheduler's serial side; WordPool::mt_open).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_open(&mut self) -> MtViewSnapshot {
-        self.pool.mt_open()
-    }
-
-    /// As `mt_open` (phase exit; WordPool::mt_close).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_close(&mut self, rows: usize) {
-        self.pool.mt_close(rows);
-    }
-
-    /// The parallel-path badsubseg row-word read through the D35 store
-    /// (MtStore::par_word; this pool's stride geometry).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn par_word(&self, id: u32, slot: usize, snapshot: &MtViewSnapshot) -> u64 {
-        self.pool
-            .mt
-            .par_word(id, slot, snapshot, self.pool.stride() as usize)
-    }
-
-    /// The parallel-path badsubseg row-word write (MtStore::par_set_word).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn par_set_word(&self, id: u32, slot: usize, w: u64, snapshot: &MtViewSnapshot) {
-        self.pool
-            .mt
-            .par_set_word(id, slot, w, snapshot, self.pool.stride() as usize)
-    }
-
-    /// The pool's D35 store (the shard refills and the claim-queue
-    /// handoffs of the parallel phase).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_store(&self) -> &MtStore {
-        &self.pool.mt
-    }
-
-    /// The pool's row stride (the shard's word geometry).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn pool_stride(&self) -> u32 {
-        self.pool.stride()
-    }
-
-    /// The serial dead chain at the phase open (the scheduler stamps
-    /// the rows dead on the sidecar; WordPool::mt_serial_dead_rows).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_serial_dead_rows(&self) -> Vec<u32> {
-        self.pool.mt_serial_dead_rows()
-    }
-
-    /// The scoped-join merge (WordPool::mt_merge; the scheduler
-    /// concatenates the shards' dead stacks in deterministic owner
-    /// order).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_merge(&mut self, dead: &[u32], live_delta: i64, published: usize) {
-        self.pool.mt_merge(dead, live_delta, published);
-    }
-}
-
-impl BadTriangles {
-    /// The pool's D35 store (the shard refills and the claim-queue
-    /// handoffs of the parallel phase).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_store(&self) -> &MtStore {
-        &self.pool.mt
-    }
-
-    /// The pool's row stride (the shard's word geometry).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn pool_stride(&self) -> u32 {
-        self.pool.stride()
-    }
-
-    /// The serial dead chain at the phase open (the scheduler stamps
-    /// the rows dead on the sidecar; WordPool::mt_serial_dead_rows).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_serial_dead_rows(&self) -> Vec<u32> {
-        self.pool.mt_serial_dead_rows()
-    }
-
-    /// The scoped-join merge (WordPool::mt_merge; the scheduler
-    /// concatenates the shards' dead stacks in deterministic owner
-    /// order).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn mt_merge(&mut self, dead: &[u32], live_delta: i64, published: usize) {
-        self.pool.mt_merge(dead, live_delta, published);
     }
 }

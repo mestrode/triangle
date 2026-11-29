@@ -45,10 +45,10 @@ use std::sync::{Mutex, RwLock};
 // context, the work driver) and the mirrors of the transformation
 // bodies (issue #90 tickets (a), (c), (d)); the mirrors are generated
 // from the serial sources by this rung's mechanical transform.
-pub(crate) mod engine;
-mod mirrors;
 #[cfg(feature = "acute")]
 mod acute_mirrors;
+pub(crate) mod engine;
+mod mirrors;
 
 // ---------------------------------------------------------------------
 // The claim sidecar (issue #90 ticket (c), ADR 0005 section 6)
