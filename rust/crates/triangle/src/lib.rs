@@ -62,6 +62,7 @@ mod acute;
 mod algorithm;
 mod io;
 mod mesh;
+mod parallel;
 mod predicates;
 
 /// Crate/lib version, mirroring triangle_version()'s numeric form and the

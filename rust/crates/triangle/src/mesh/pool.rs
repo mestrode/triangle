@@ -577,6 +577,20 @@ impl WordPool {
         self.row_capacity
     }
 
+    /// The test observation of the dead-chain head (the parallel
+    /// path's merge-order tests, issue #90).
+    #[cfg(test)]
+    pub(crate) fn dead_head_for_test(&self) -> u32 {
+        self.dead_head
+    }
+
+    /// The test observation of the handed-row frontier (the parallel
+    /// path's phase-boundary tests, issue #90).
+    #[cfg(test)]
+    pub(crate) fn handed_rows_for_test(&self) -> usize {
+        self.handed_rows
+    }
+
     /// Phase entry for the parallel path (the scheduler's serial
     /// side, issue #90 ticket (a)): move the serial word store into
     /// the D35 wrapper, open the epoch and answer the spawn-time view
@@ -601,6 +615,61 @@ impl WordPool {
     /// ids came from the wrapper's reservations). The serial
     /// allocation counters (next_fresh/maxitems/items) are reconciled
     /// by the shard merge in deterministic owner order, not here.
+    /// The phase-open walk of the serial dead chain (the scheduler
+    /// stamps the rows dead on the sidecar BEFORE the store opens -
+    /// the serial word accessors are still in force here): the ids
+    /// in chain order, head first. (Serves the scheduler commit of
+    /// this rung.)
+    #[allow(dead_code)]
+    pub(crate) fn mt_serial_dead_rows(&self) -> Vec<u32> {
+        let mut rows = Vec::new();
+        let mut current = self.dead_head;
+        while current != NULL_ROW {
+            debug_assert!(
+                rows.len() <= self.maxitems as usize,
+                "dead chain corrupt (the serial walk of the phase open)"
+            );
+            rows.push(current);
+            current = self.word(current, 0) as u32;
+        }
+        rows
+    }
+
+    /// The scoped-join merge (the scheduler's serial side, after
+    /// mt_close; issue #90 ticket (a)): push the phase's dead rows
+    /// onto the serial dead chain in the given order (the caller
+    /// concatenates the shards' stacks in deterministic owner order,
+    /// each shard oldest-first, so its own LIFO pop order survives
+    /// the merge), take the phase's live-count delta and reconcile
+    /// the fresh frontier with the phase's published rows. The serial
+    /// frontier invariants hold exactly: every fresh id of the phase
+    /// came from the store's contiguous reservations.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_merge(&mut self, dead: &[u32], live_delta: i64, published: usize) {
+        debug_assert!(
+            self.mt.is_dormant(),
+            "mt_merge runs after mt_close (the serial rule is back)"
+        );
+        for &id in dead {
+            debug_assert!(id != NULL_ROW, "the null row is never dead");
+            debug_assert!(
+                Some(id) != self.sentinel_id(),
+                "the sentinel row is never dead"
+            );
+            self.set_word(id, 0, self.dead_head as u64);
+            self.dead_head = id;
+        }
+        let live = self.items as i64 + live_delta;
+        debug_assert!(live >= 0, "the live count cannot go negative");
+        self.items = live.max(0) as u64;
+        let published = u32::try_from(published).expect("row frontier fits u32");
+        if (published as u64) > self.next_fresh as u64 {
+            self.next_fresh = published;
+        }
+        self.maxitems = self.next_fresh as u64 - self.first_fresh_id() as u64;
+        self.debug_assert_dead_stack();
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn mt_close(&mut self, rows: usize) {
         debug_assert!(
