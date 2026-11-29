@@ -672,6 +672,51 @@ pub(crate) struct Behavior {
 }
 
 impl Behavior {
+    /// The MT phase snapshot copy (ADR 0005 / D38, issue #90): every
+    /// field verbatim except `user_func`, whose box rides the phase
+    /// lock of the parallel engine instead (taken out of the RefCell
+    /// for the duration of the phase and returned at the phase tail).
+    /// The parallel path's PhaseBehavior reconstructs the serial
+    /// `&Behavior` view over this copy.
+    pub(crate) fn clone_for_mt(&self) -> Behavior {
+        Behavior {
+            poly: self.poly,
+            refine: self.refine,
+            quality: self.quality,
+            vararea: self.vararea,
+            fixedarea: self.fixedarea,
+            usertest: self.usertest,
+            regionattrib: self.regionattrib,
+            convex: self.convex,
+            weighted: self.weighted,
+            jettison: self.jettison,
+            firstnumber: self.firstnumber,
+            neighbors: self.neighbors,
+            nobound: self.nobound,
+            noholes: self.noholes,
+            noexact: self.noexact,
+            conformdel: self.conformdel,
+            incremental: self.incremental,
+            sweepline: self.sweepline,
+            dwyer: self.dwyer,
+            splitseg: self.splitseg,
+            usesegments: self.usesegments,
+            order: self.order,
+            nobisect: self.nobisect,
+            steiner: self.steiner,
+            minangle: self.minangle,
+            goodangle: self.goodangle,
+            offconstant: self.offconstant,
+            maxarea: self.maxarea,
+            #[cfg(feature = "acute")]
+            maxangle: self.maxangle,
+            #[cfg(feature = "acute")]
+            maxgoodangle: self.maxgoodangle,
+            user_func: None,
+            threads: self.threads,
+        }
+    }
+
     /// The 'Options::new()' equivalent in Behavior form: the
     /// 'parsecommandline("")' defaults, pre-derived-tail (goodangle/
     /// offconstant are the 0.0 placeholders behavior_update fills;

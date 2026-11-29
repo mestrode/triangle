@@ -88,7 +88,7 @@ pub(crate) struct HalfWord {
 impl HalfWord {
     /// The int stored in `half` of `word`, leaving the other half intact.
     #[inline]
-    fn overlay_i32(word: u64, half: HalfWord) -> i32 {
+    pub(crate) fn overlay_i32(word: u64, half: HalfWord) -> i32 {
         if half.high {
             (word >> 32) as u32 as i32
         } else {
@@ -99,7 +99,7 @@ impl HalfWord {
     /// Read-modify-write of `val` into `half` of `word`; the other half
     /// is preserved exactly like the C int cast on pool memory.
     #[inline]
-    fn merge_i32(word: u64, half: HalfWord, val: i32) -> u64 {
+    pub(crate) fn merge_i32(word: u64, half: HalfWord, val: i32) -> u64 {
         let val = val as u32 as u64;
         if half.high {
             // keep exactly the low 32 bits; the other half is preserved
@@ -182,7 +182,7 @@ pub(crate) const INF_VERTEX_3: u32 = 0xFFFF_FFFF;
 /// Map a reserved out-of-pool INFVERTEX id to its Mesh::infvertex_store
 /// slot (0, 1, 2); None for every real vertex row id.
 #[inline]
-fn infvertex_index(v: u32) -> Option<usize> {
+pub(crate) fn infvertex_index(v: u32) -> Option<usize> {
     match v {
         INF_VERTEX_1 => Some(0),
         INF_VERTEX_2 => Some(1),

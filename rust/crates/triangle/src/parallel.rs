@@ -41,6 +41,15 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
+// The MT engine (the scoped-phase scheduler, the per-worker claim
+// context, the work driver) and the mirrors of the transformation
+// bodies (issue #90 tickets (a), (c), (d)); the mirrors are generated
+// from the serial sources by this rung's mechanical transform.
+pub(crate) mod engine;
+mod mirrors;
+#[cfg(feature = "acute")]
+mod acute_mirrors;
+
 // ---------------------------------------------------------------------
 // The claim sidecar (issue #90 ticket (c), ADR 0005 section 6)
 // ---------------------------------------------------------------------
@@ -252,8 +261,10 @@ pub(crate) struct PoolShard {
     /// the top (last) is the next revive (per-shard LIFO, D36).
     dead: Vec<u32>,
     /// Live rows handed out (allocs minus deallocs): the merge's
-    /// live-count delta contribution.
-    live: u64,
+    /// live-count delta contribution. Signed on purpose: a shard may
+    /// end the phase net-negative (its worker revived more dead rows
+    /// of other owners than it created).
+    live: i64,
 }
 
 impl PoolShard {
@@ -273,8 +284,9 @@ impl PoolShard {
         }
     }
 
-    /// The shard's live-row count (the merge bookkeeping).
-    pub(crate) fn live_count(&self) -> u64 {
+    /// The shard's live-row count (the merge bookkeeping; the signed
+    /// delta of the scoped-join merge).
+    pub(crate) fn live_count(&self) -> i64 {
         self.live
     }
 
@@ -319,6 +331,21 @@ impl PoolShard {
         sidecar.retire(row, self.owner);
         self.dead.push(row);
         self.live -= 1;
+    }
+
+    /// The abort path's dead-stack probe (the engine's resurrect
+    /// step): the top of the shard's LIFO - the row a reverse-order
+    /// resurrect pops when the revived row matches it.
+    pub(crate) fn dead_top_for_abort(&self) -> Option<u32> {
+        self.dead.last().copied()
+    }
+
+    /// Pop the dead-stack top on a matched resurrect (the row leaves
+    /// the dead stack and returns to the shard's live bookkeeping).
+    pub(crate) fn pop_dead_for_abort(&mut self) {
+        if self.dead.pop().is_some() {
+            self.live += 1;
+        }
     }
 
     /// Take the shard's dead rows for the scoped-join merge: index 0

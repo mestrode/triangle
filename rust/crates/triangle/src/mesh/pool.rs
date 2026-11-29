@@ -729,9 +729,10 @@ pub(crate) mod mt_store {
         /// The materialized rows the snapshot can address; ids at or
         /// beyond the frontier require a refresh first.
         rows: usize,
-        /// The grow epoch the snapshot was taken at (the debug
-        /// cross-check; a stale epoch is legal, a future one is not).
-        epoch: u64,
+        /// The grow epoch the snapshot was taken at (the engine's
+        /// staleness cross-check against the store's current epoch; a
+        /// stale epoch is legal, a future one is not).
+        pub(crate) epoch: u64,
     }
 
     /// A snapshot is the worker-local cache of one thread; it crosses
@@ -840,6 +841,22 @@ pub(crate) mod mt_store {
         #[inline]
         pub(crate) fn is_dormant(&self) -> bool {
             self.epoch.load(AtomicOrdering::Relaxed) == 0
+        }
+
+        /// The store's current grow epoch (the engine's snapshot-staleness
+        /// cross-check before a claim-queue handoff; 0 while dormant).
+        #[inline]
+        pub(crate) fn current_epoch(&self) -> u64 {
+            self.epoch.load(AtomicOrdering::Acquire)
+        }
+
+        /// The grow mutex handle (the claim-queue handoffs, the snapshot
+        /// refreshes and the shard refills synchronize under it; the lock
+        /// order is grow -> bucket -> lattice, the only nesting the
+        /// parallel path ever takes; the word hot path never locks).
+        #[inline]
+        pub(crate) fn lock_growth(&self) -> std::sync::MutexGuard<'_, ()> {
+            self.grow.lock().unwrap_or_else(|e| e.into_inner())
         }
 
         /// Phase entry (the scheduler's serial side, &mut): move the

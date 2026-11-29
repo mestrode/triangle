@@ -510,7 +510,13 @@ pub(crate) fn counterclockwise(
     pc: Vertex,
 ) -> f64 {
     m.tallies.counterclockcount += 1;
+    counterclockwise_core(b, pa, pb, pc)
+}
 
+/// The tally-free core of `counterclockwise` (the MT mirrors of
+/// crate::parallel share this body; the serial wrapper above keeps the
+/// exact tally semantics of the serial path).
+pub(crate) fn counterclockwise_core(b: &Behavior, pa: Vertex, pb: Vertex, pc: Vertex) -> f64 {
     let detleft = (pa[0] - pc[0]) * (pb[1] - pc[1]);
     let detright = (pa[1] - pc[1]) * (pb[0] - pc[0]);
     let det = detleft - detright;
@@ -1244,7 +1250,18 @@ pub(crate) fn incircle(
     pd: Vertex,
 ) -> f64 {
     m.tallies.incirclecount += 1;
+    incircle_core(b, pa, pb, pc, pd)
+}
 
+/// The tally-free core of `incircle` (the MT mirrors share this body;
+/// the serial wrapper above keeps the exact tally semantics).
+pub(crate) fn incircle_core(
+    b: &Behavior,
+    pa: Vertex,
+    pb: Vertex,
+    pc: Vertex,
+    pd: Vertex,
+) -> f64 {
     let adx = pa[0] - pd[0];
     let bdx = pb[0] - pd[0];
     let cdx = pc[0] - pd[0];
@@ -1740,7 +1757,24 @@ pub(crate) fn orient3d(
     dheight: f64,
 ) -> f64 {
     m.tallies.orient3dcount += 1;
+    orient3d_core(b, pa, pb, pc, pd, aheight, bheight, cheight, dheight)
+}
 
+/// The tally-free core of `orient3d` (the MT mirrors share this body
+/// through `nonregular_core`; the serial wrapper above keeps the exact
+/// tally semantics).
+#[allow(clippy::too_many_arguments)] // C-parity 10-arg signature (predicates.c:1127)
+pub(crate) fn orient3d_core(
+    b: &Behavior,
+    pa: Vertex,
+    pb: Vertex,
+    pc: Vertex,
+    pd: Vertex,
+    aheight: f64,
+    bheight: f64,
+    cheight: f64,
+    dheight: f64,
+) -> f64 {
     let adx = pa[0] - pd[0];
     let bdx = pb[0] - pd[0];
     let cdx = pc[0] - pd[0];
@@ -1815,6 +1849,35 @@ pub(crate) fn nonregular(
     }
 }
 
+/// The tally-free core of `nonregular` (the MT mirrors share this
+/// body; the serial wrapper above keeps its dispatch through the
+/// tallying wrappers, so the serial tally semantics are untouched).
+pub(crate) fn nonregular_core(
+    b: &Behavior,
+    pa: Vertex,
+    pb: Vertex,
+    pc: Vertex,
+    pd: Vertex,
+) -> f64 {
+    if b.weighted == 0 {
+        incircle_core(b, pa, pb, pc, pd)
+    } else if b.weighted == 1 {
+        orient3d_core(
+            b,
+            pa,
+            pb,
+            pc,
+            pd,
+            pa[0] * pa[0] + pa[1] * pa[1] - pa[2],
+            pb[0] * pb[0] + pb[1] * pb[1] - pb[2],
+            pc[0] * pc[0] + pc[1] * pc[1] - pc[2],
+            pd[0] * pd[0] + pd[1] * pd[1] - pd[2],
+        )
+    } else {
+        orient3d_core(b, pa, pb, pc, pd, pa[2], pb[2], pc[2], pd[2])
+    }
+}
+
 // ---------------------------------------------------------------------------
 // findcircumcenter
 // ---------------------------------------------------------------------------
@@ -1832,7 +1895,22 @@ pub(crate) fn find_circumcenter(
     offcenter: bool,
 ) -> (f64, f64, f64, f64) {
     m.tallies.circumcentercount += 1;
+    find_circumcenter_core(b, torg, tdest, tapex, offcenter)
+}
 
+/// The tally-free core of `find_circumcenter` (the MT mirrors share
+/// this body). The serial wrapper keeps the exact serial semantics:
+/// circumcentercount + 1, counterclockcount unchanged - the serial
+/// body's inner counterclockwise call tallied +1 and the C-parity
+/// "-1" write cancelled it, so the core's tally-free inner call
+/// changes nothing on the serial path.
+pub(crate) fn find_circumcenter_core(
+    b: &Behavior,
+    torg: Vertex,
+    tdest: Vertex,
+    tapex: Vertex,
+    offcenter: bool,
+) -> (f64, f64, f64, f64) {
     // Compute the circumcenter of the triangle.
     let xdo = tdest[0] - torg[0];
     let ydo = tdest[1] - torg[1];
@@ -1849,9 +1927,7 @@ pub(crate) fn find_circumcenter(
         // Use the counterclockwise routine to ensure a positive (and
         // reasonably accurate) result, avoiding any possibility of
         // division by zero.
-        denominator = 0.5 / counterclockwise(m, b, tdest, tapex, torg);
-        // Don't count the above as an orientation test.
-        m.tallies.counterclockcount -= 1;
+        denominator = 0.5 / counterclockwise_core(b, tdest, tapex, torg);
     }
     let mut dx = (yao * dodist - ydo * aodist) * denominator;
     let mut dy = (xdo * aodist - xao * dodist) * denominator;
