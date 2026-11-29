@@ -126,7 +126,7 @@ pub(crate) struct Bounds {
 /// counterclockcount, orient3dcount, hyperbolacount,
 /// circumcentercount, circletopcount. Discipline: hot-path
 /// read-modify-write increments in predicates.rs, the sweepline rows
-/// (algorithm/delaunay.rs) and the aCute scratch (acute.rs); today no
+/// (algorithm/delaunay.rs) and the aCute scratch (acute/); today no
 /// reader beyond the increments themselves (the future statistics
 /// rows). MT (ADR 0005): per-worker counter shards, merged at phase
 /// end. The grouping is state layout only: the flat C struct mesh
@@ -341,7 +341,7 @@ pub(crate) struct Mesh {
     /// triangleinit (NULL store at triangle.c:1507) with the real
     /// acutepool_init(20) at the enforcequality site (triangle.c:7538);
     /// the port owns the eight typed Vec<f64> buffers directly
-    /// (crate::acute::AcutePool) behind the feature, eagerly constructed
+    /// (crate::acute::pool::AcutePool) behind the feature, eagerly constructed
     /// at this Mesh::new site with exactly the acutepool_init(20)
     /// capacities of acute.c:26-40. The two-step free of triangledeinit
     /// (trifree(m->acute_mem), triangle.c:1395, and the NULL store,
@@ -349,7 +349,7 @@ pub(crate) struct Mesh {
     /// MT (ADR 0005, ADR 0007): owned per-run scratch (D23),
     /// phase-serial with the quality phase.
     #[cfg(feature = "acute")]
-    pub(crate) acute_mem: crate::acute::AcutePool,
+    pub(crate) acute_mem: crate::acute::pool::AcutePool,
 }
 
 impl Mesh {
@@ -492,7 +492,7 @@ impl Mesh {
             // point buffers, 2n for the petal buffers, 2n*20+40 for
             // wedges).
             #[cfg(feature = "acute")]
-            acute_mem: crate::acute::AcutePool::new(20),
+            acute_mem: crate::acute::pool::AcutePool::new(20),
         };
         m.init_vertex_pool(b.poly)?;
         m.init_tri_and_subseg_pools(
