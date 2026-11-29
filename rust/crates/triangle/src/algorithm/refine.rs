@@ -206,7 +206,7 @@ pub(crate) fn split_encroached_subsegs(
                 let newvertex = m.vx_alloc()?;
                 // Interpolate its coordinate and attributes
                 // (triangle.c:7313).
-                for i in 0..(2 + m.nextras) as usize {
+                for i in 0..(2 + m.input.nextras) as usize {
                     m.vx_set_real(
                         newvertex,
                         i,
@@ -272,7 +272,7 @@ pub(crate) fn split_encroached_subsegs(
                     triflaws,
                     false,
                 )?;
-                if m.cyclefail {
+                if m.phase.cyclefail {
                     return Err(Error::SegmentRecovery(SegmentRecoveryKind::Cycle));
                 }
                 if (success != InsertVertexResult::SuccessfulVertex)
@@ -517,7 +517,7 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
         // Initialize the pool of recently flipped triangles
         // (triangle.c:7564).
         m.flip_restart();
-        m.checkquality = true;
+        m.phase.checkquality = true;
 
         while (m.badtriangles.live_count() > 0) && (m.steinerleft != 0) {
             // Fix one bad triangle by inserting a vertex at its
@@ -530,7 +530,7 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
                 None => break,
             };
             split_triangle(m, b, badtri)?;
-            if m.cyclefail {
+            if m.phase.cyclefail {
                 return Err(Error::SegmentRecovery(SegmentRecoveryKind::Cycle));
             }
             if m.badsubsegs.live_count() > 0 {
@@ -601,7 +601,7 @@ pub(crate) fn high_order(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
                 // Create a new node in the middle of the edge.
                 // Interpolate its attributes (triangle.c:7656-7657).
                 let newvertex = m.vx_alloc()?;
-                for i in 0..(2 + m.nextras) as usize {
+                for i in 0..(2 + m.input.nextras) as usize {
                     m.vx_set_real(
                         newvertex,
                         i,

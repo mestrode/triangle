@@ -446,7 +446,7 @@ pub(crate) fn find_new_sp_location_without_max_angle(
     // END OF HALE'S VARIABLES (acute.c:178)
 
     // C: m->circumcentercount++; (acute.c:180)
-    m.circumcentercount += 1;
+    m.tallies.circumcentercount += 1;
 
     /* Compute the circumcenter of the triangle. */
     // C: xdo = tdest[0] - torg[0]; ... yda = tapex[1] - tdest[1];
@@ -478,7 +478,7 @@ pub(crate) fn find_new_sp_location_without_max_angle(
                 vertex_coords(m, torg),
             );
         /* Don't count the above as an orientation test. */
-        m.counterclockcount -= 1;
+        m.tallies.counterclockcount -= 1;
     }
     // calculate the circumcenter in terms of distance to origin point
     // (acute.c:205-207)
@@ -1419,7 +1419,7 @@ pub(crate) fn find_new_sp_location_with_max_angle(
     // END OF HALE'S VARIABLES (acute.c:801)
 
     // C: m->circumcentercount++; (acute.c:803)
-    m.circumcentercount += 1;
+    m.tallies.circumcentercount += 1;
 
     /* Compute the circumcenter of the triangle. */
     // C: xdo = tdest[0] - torg[0]; ... yda = tapex[1] - tdest[1];
@@ -1451,7 +1451,7 @@ pub(crate) fn find_new_sp_location_with_max_angle(
                 vertex_coords(m, torg),
             );
         /* Don't count the above as an orientation test. */
-        m.counterclockcount -= 1;
+        m.tallies.counterclockcount -= 1;
     }
     // calculate the circumcenter in terms of distance to origin point
     // (acute.c:828-830)

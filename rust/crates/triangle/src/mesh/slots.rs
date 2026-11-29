@@ -482,7 +482,7 @@ impl Mesh {
     /// formulas.
     pub(crate) fn tri_attribute(&self, t: u32, attnum: usize) -> f64 {
         debug_assert!(
-            attnum < self.eextras as usize,
+            attnum < self.input.eextras as usize,
             "attribute {} past eextras",
             attnum
         );
@@ -493,7 +493,7 @@ impl Mesh {
     /// (ADR 0002 section 3 c) is debug_asserted.
     pub(crate) fn set_tri_attribute(&mut self, t: u32, attnum: usize, x: f64) {
         debug_assert!(
-            attnum < self.eextras as usize,
+            attnum < self.input.eextras as usize,
             "attribute {} past eextras",
             attnum
         );
@@ -552,7 +552,7 @@ impl Mesh {
         // owned store, never in vertex pool rows.
         if let Some(i) = infvertex_index(v) {
             debug_assert!(comp < 2, "the infinite vertices carry two coordinates");
-            return f64::from_bits(self.infvertex_store[i][comp]);
+            return f64::from_bits(self.infinite.infvertex_store[i][comp]);
         }
         debug_assert!(
             comp < self.vertex_shape.stride,
@@ -571,7 +571,7 @@ impl Mesh {
         // pool seam; b decode-side).
         if let Some(i) = infvertex_index(v) {
             debug_assert!(comp < 2, "the infinite vertices carry two coordinates");
-            self.infvertex_store[i][comp] = x.to_bits();
+            self.infinite.infvertex_store[i][comp] = x.to_bits();
             return;
         }
         debug_assert!(
