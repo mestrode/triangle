@@ -11,7 +11,14 @@ edition = "2021"
 # change (bounds-check elision inside the chokepoints only) relaxes this line
 # in its own PR, together with a docs/deviation-register.md entry.
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# D35 (ADR 0005 section 4, issue #90): the port's one consciously
+# gated unsafe pocket - the parallel-path store wrapper in
+# mesh/pool.rs, module-local to the slots/pool chokepoint - requires
+# the deny level (forbid cannot be lifted for exactly one module).
+# Every other module of every crate stays denied in practice: the
+# single allow(unsafe_code) in the tree sits on the D35 pocket module
+# itself, and docs/deviation-register.md records the admission.
+unsafe_code = "deny"
 
 # R1 fix 4: fat LTO for the release profile. Measured effect on the
 # benchmark box (see the PR): the m+l aggregate candidate total drops

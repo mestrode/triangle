@@ -1036,8 +1036,7 @@ mod tests {
                 _: VertexSample,
                 _: f64,
             ) -> bool {
-                self.calls
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 true
             }
         }

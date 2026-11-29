@@ -39,7 +39,11 @@
 //! all; debug_assert and cfg(debug_assertions) leave no trace in the
 //! release binary.
 
+use std::cell::UnsafeCell;
 use std::cmp::Ordering;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering as AtomicOrdering;
+use std::sync::Mutex;
 
 use crate::mesh::handles::NULL_ROW;
 
@@ -94,6 +98,10 @@ pub(crate) struct WordPool {
     next_fresh: u32,
     /// True only for the triangle and subseg pools (sentinel = id 1, D3).
     has_sentinel: bool,
+    /// D35: the parallel-path store wrapper (ADR 0005 section 4,
+    /// issue #90 ticket (a)). Dormant through the pool's serial
+    /// life; open only for the duration of a parallel phase.
+    pub(crate) mt: MtStore,
 }
 
 impl WordPool {
@@ -146,6 +154,7 @@ impl WordPool {
             maxitems: 0,
             next_fresh: base_rows as u32,
             has_sentinel: sentinel,
+            mt: MtStore::dormant(),
         })
     }
 
@@ -277,6 +286,10 @@ impl WordPool {
     /// handle; C's dummytri carries NULL vertices, triangle.c:1049).
     #[inline]
     pub(crate) fn word(&self, id: u32, slot: usize) -> u64 {
+        debug_assert!(
+            self.mt.is_dormant(),
+            "serial pool access while the MT phase is open (D35 mode rule)"
+        );
         debug_assert!(slot < self.stride as usize, "slot out of row");
         debug_assert!(
             (id as usize) < self.handed_rows,
@@ -292,6 +305,10 @@ impl WordPool {
     /// decode-side; see `word`).
     #[inline]
     pub(crate) fn set_word(&mut self, id: u32, slot: usize, w: u64) {
+        debug_assert!(
+            self.mt.is_dormant(),
+            "serial pool access while the MT phase is open (D35 mode rule)"
+        );
         debug_assert!(slot < self.stride as usize, "slot out of row");
         debug_assert!(
             (id as usize) < self.handed_rows,
@@ -559,7 +576,388 @@ impl WordPool {
     pub(crate) fn test_row_capacity(&self) -> usize {
         self.row_capacity
     }
+
+    /// Phase entry for the parallel path (the scheduler's serial
+    /// side, issue #90 ticket (a)): move the serial word store into
+    /// the D35 wrapper, open the epoch and answer the spawn-time view
+    /// snapshot. The serial accessors are closed while the phase runs
+    /// (their dormant debug guard fires); the store is never
+    /// duplicated - open moves it, close moves it back.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_open(&mut self) -> MtViewSnapshot {
+        debug_assert!(
+            self.mt.is_dormant(),
+            "mt_open on a pool whose MT store is already open"
+        );
+        let rows = self.handed_rows;
+        let stride = self.stride as usize;
+        self.mt.open(std::mem::take(&mut self.words), rows, stride);
+        self.mt.refresh()
+    }
+
+    /// Phase exit (the scheduler's serial side): take the store back
+    /// from the D35 wrapper and reconcile the materialized-row
+    /// frontier with the phase's published rows (the phase's fresh
+    /// ids came from the wrapper's reservations). The serial
+    /// allocation counters (next_fresh/maxitems/items) are reconciled
+    /// by the shard merge in deterministic owner order, not here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn mt_close(&mut self, rows: usize) {
+        debug_assert!(
+            !self.mt.is_dormant(),
+            "mt_close on a pool whose MT store is dormant"
+        );
+        self.words = self.mt.close();
+        if rows > self.handed_rows {
+            self.handed_rows = rows;
+        }
+        let stride = self.stride as usize;
+        // The phase's store carries its materialized capacity; the
+        // serial rule (len == handed rows * stride) is restored by
+        // the truncate, keeping the capacity for the fresh rows the
+        // serial path continues to hand out.
+        self.words.truncate(self.handed_rows * stride);
+        debug_assert!(
+            self.words.len() == self.handed_rows * stride,
+            "the returned store must cover the reconciled frontier"
+        );
+    }
 }
+
+// ---------------------------------------------------------------------
+// D35: the parallel-path store wrapper (ADR 0005 section 4, issue #90
+// ticket (a)). The port's one consciously gated unsafe pocket,
+// module-local to the slots/pool chokepoint; deviation row D35
+// (docs/deviation-register.md) records the admission. The nested
+// module below carries the single allow(unsafe_code) of the tree -
+// the workspace lint (Cargo.toml) denies unsafe everywhere else, and
+// the deny level is what keeps that allowance honest: exactly one
+// module, exactly the wrapper.
+// ---------------------------------------------------------------------
+
+pub(crate) mod mt_store {
+    #![allow(unsafe_code)]
+
+    use super::*;
+
+    /// A worker's immutable snapshot of the published store view: plain
+    /// data, handed out at spawn (sequentially, before the scope) and
+    /// refreshed only at safe points (shard refill, claim retry) under
+    /// the grow mutex. A snapshot stays dereferenceable for the whole
+    /// phase: the store it names is kept alive in the wrapper's retired
+    /// chain until close - C's own discipline (trimalloc'd blocks stay
+    /// chained for the life of the pool, triangle.c:814-870).
+    // (issue #90 transitional state: the parallel loop in
+    // parallel.rs lands later in this same rung and reads these
+    // fields directly; the tests read them through the accessor
+    // below.)
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[derive(Clone, Copy)]
+    pub(crate) struct MtViewSnapshot {
+        /// The store base. Raw on purpose: every deref through it is the
+        /// D35 pocket.
+        base: *mut u64,
+        /// The materialized rows the snapshot can address; ids at or
+        /// beyond the frontier require a refresh first.
+        rows: usize,
+        /// The grow epoch the snapshot was taken at (the debug
+        /// cross-check; a stale epoch is legal, a future one is not).
+        epoch: u64,
+    }
+
+    /// A snapshot is the worker-local cache of one thread; it crosses
+    /// the spawn edge and is never shared. Value races over the words it
+    /// addresses are governed by the claim discipline (the sidecar), not
+    /// by the pointer.
+    unsafe impl Send for MtViewSnapshot {}
+
+    impl MtViewSnapshot {
+        /// The materialized-row frontier the snapshot can address
+        /// (the scheduler's spawn-time bookkeeping and the test
+        /// observation).
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub(crate) fn rows(&self) -> usize {
+            self.rows
+        }
+    }
+
+    /// The published store view. Written only under the grow mutex (open,
+    /// reserve), read only under the grow mutex (refresh) or at the
+    /// spawn hand-off (before the workers exist).
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[derive(Clone, Copy)]
+    struct MtView {
+        base: *mut u64,
+        /// Capacity in words; `rows * stride <= cap_words` always.
+        cap_words: usize,
+        /// The published materialized-row frontier.
+        rows: usize,
+    }
+
+    /// The UnsafeCell-backed store wrapper inside the slots/pool
+    /// chokepoint (deviation D35; ADR 0005 section 4, issue #90 ticket
+    /// (a)): the parallel path's `&self` access to a pool's words. THE
+    /// PORT'S ONE UNSAFE POCKET.
+    ///
+    /// Mode rule: epoch 0 is dormant - the serial Vec rule holds and no
+    /// parallel access may occur; k > 0 is an open parallel phase, k the
+    /// grow epoch (bumped once per growth event). open/close run from the
+    /// scheduler's serial side (&mut); reserve and refresh synchronize
+    /// on the grow mutex; workers take &MtStore and touch word values
+    /// only through their own snapshot plus the claim discipline of the
+    /// sidecar, so the hot path carries no lock and no atomic beyond the
+    /// claims themselves. Growth is amortized off the hot path (doubling
+    /// under the grow mutex), and grown-out stores stay alive until
+    /// close, so a stale snapshot never dangles.
+    ///
+    /// Safety of the pocket (the D35 admission, mirroring the ADR 0005
+    /// section 4 rules): (1) `view`/`active`/`retired` are written
+    /// only under the grow mutex and read only under it or before the
+    /// workers spawn; (2) a snapshot's buffer is never freed until close;
+    /// (3) data races over WORD VALUES are impossible by the claim
+    /// discipline - a row is only read or written by the worker holding
+    /// its claim, and the sidecar's claim acquire/release atomics are
+    /// the synchronizing edges; Miri's MT subset (issue #90) exercises
+    /// exactly this level.
+    pub(crate) struct MtStore {
+        /// Mode flag + grow epoch; see the type doc.
+        epoch: AtomicU64,
+        /// The published view: the pocket.
+        view: UnsafeCell<MtView>,
+        /// The live store while a phase is open; `None` while
+        /// dormant. The serial Vec moves here at open and back at
+        /// close - the store is never duplicated. A Vec on purpose
+        /// (not a Box): a Vec move never retags its buffer under
+        /// Stacked Borrows, so the raw tags derived from
+        /// `as_mut_ptr` stay valid across the move - the Miri MT
+        /// subset pins exactly this.
+        active: UnsafeCell<Option<Vec<u64>>>,
+        /// Grown-out stores, kept alive until close (C's block chain).
+        retired: UnsafeCell<Vec<Vec<u64>>>,
+        /// The grow mutex (ADR 0005 section 4): open/reserve/refresh
+        /// synchronize here; the word hot path never locks.
+        grow: Mutex<()>,
+    }
+
+    // The pocket's Sync/Send admission: all shared mutable state above is
+    // guarded by the grow mutex or by the claim discipline; see the type
+    // doc and D35.
+    unsafe impl Send for MtStore {}
+    unsafe impl Sync for MtStore {}
+
+    // (issue #90 transitional state: the open/close/refresh/
+    // reserve/par_word/par_set_word surface serves the parallel
+    // loop that lands in parallel.rs later in this same rung; until
+    // then only the tests exercise it.)
+    #[cfg_attr(not(test), allow(dead_code))]
+    impl MtStore {
+        /// The dormant constructor (WordPool::new): epoch 0, no store.
+        pub(crate) const fn dormant() -> MtStore {
+            MtStore {
+                epoch: AtomicU64::new(0),
+                view: UnsafeCell::new(MtView {
+                    base: std::ptr::null_mut(),
+                    cap_words: 0,
+                    rows: 0,
+                }),
+                active: UnsafeCell::new(None),
+                retired: UnsafeCell::new(Vec::new()),
+                grow: Mutex::new(()),
+            }
+        }
+
+        /// True while the serial Vec rule holds (the serial accessors'
+        /// debug guard).
+        #[inline]
+        pub(crate) fn is_dormant(&self) -> bool {
+            self.epoch.load(AtomicOrdering::Relaxed) == 0
+        }
+
+        /// Phase entry (the scheduler's serial side, &mut): move the
+        /// serial store in, publish the first view, open the epoch. Safe
+        /// code throughout - &mut grants get_mut.
+        pub(crate) fn open(&mut self, mut words: Vec<u64>, rows: usize, stride: usize) {
+            assert!(self.is_dormant(), "mt store: open on an open store");
+            debug_assert_eq!(
+                words.len(),
+                rows.checked_mul(stride).expect("row geometry"),
+                "the serial store materializes exactly the handed rows"
+            );
+            // Materialize the whole reservation, zero-filled: the
+            // phase's capacity is the materialized length, and the
+            // fresh rows beyond the old frontier read as zeros
+            // exactly like the serial frontier's would.
+            words.resize(words.capacity(), 0);
+            let base = words.as_mut_ptr();
+            let cap_words = words.len();
+            *self.view.get_mut() = MtView {
+                base,
+                cap_words,
+                rows,
+            };
+            *self.active.get_mut() = Some(words);
+            self.epoch.store(1, AtomicOrdering::Release);
+        }
+
+        /// Phase exit (the scheduler's serial side, &mut): take the live
+        /// store back into a Vec (keeping the phase's grown capacity),
+        /// drop the retired chain, close the epoch. Safe code throughout.
+        pub(crate) fn close(&mut self) -> Vec<u64> {
+            assert!(!self.is_dormant(), "mt store: close on a dormant store");
+            let words = self
+                .active
+                .get_mut()
+                .take()
+                .expect("mt store: close without an active store");
+            self.retired.get_mut().clear();
+            *self.view.get_mut() = MtView {
+                base: std::ptr::null_mut(),
+                cap_words: 0,
+                rows: 0,
+            };
+            self.epoch.store(0, AtomicOrdering::Release);
+            words
+        }
+
+        /// A worker's view refresh (a safe point: the spawn hand-off, a
+        /// shard refill or a post-conflict retry): under the grow mutex,
+        /// snapshot the published view. The mutex is also the writers'
+        /// lock, so this read is properly synchronized - the pocket's
+        /// only &self read of the view.
+        pub(crate) fn refresh(&self) -> MtViewSnapshot {
+            let _guard = self.grow.lock().unwrap_or_else(|e| e.into_inner());
+            // SAFETY (D35): the grow mutex serializes every writer of
+            // the view; the read below cannot interleave one.
+            let view = unsafe { &*self.view.get() };
+            MtViewSnapshot {
+                base: view.base,
+                rows: view.rows,
+                epoch: self.epoch.load(AtomicOrdering::Relaxed),
+            }
+        }
+
+        /// Reserve `count` fresh contiguous rows (the shard overlay's
+        /// block refill, issue #90 ticket (a)): under the grow mutex,
+        /// grow the store when the frontier would pass the capacity
+        /// (amortized doubling; the grown-out store retires into the
+        /// chain, its words copied forward), publish the new view, bump
+        /// the epoch, and answer the block's base id plus the refreshed
+        /// snapshot. The zero-fill of a grown region rides the resize
+        /// (the region beyond the old frontier was never written).
+        pub(crate) fn reserve_rows(
+            &self,
+            count: usize,
+            stride: usize,
+        ) -> Result<(u32, MtViewSnapshot), Oom> {
+            assert!(!self.is_dormant(), "mt store: reserve on a dormant store");
+            let _guard = self.grow.lock().unwrap_or_else(|e| e.into_inner());
+            // SAFETY (D35): under the grow mutex, the view read cannot
+            // interleave a writer (the only writers hold this mutex).
+            let mut view = *unsafe { &*self.view.get() };
+            let base_id = u32::try_from(view.rows).map_err(|_| Oom)?;
+            let new_rows = view.rows.checked_add(count).ok_or(Oom)?;
+            let need_words = new_rows.checked_mul(stride).ok_or(Oom)?;
+            if need_words > view.cap_words {
+                let target = need_words.max(view.cap_words.saturating_mul(2));
+                let mut bigger: Vec<u64> = Vec::new();
+                bigger.try_reserve_exact(target).map_err(|_| Oom)?;
+                bigger.resize(target, 0);
+                let new_base = bigger.as_mut_ptr();
+                // SAFETY (D35): copy the old store forward. Both ends
+                // carry Vec-derived tags, and a Vec move never retags
+                // its buffer (Stacked Borrows), so the read side's
+                // tag stays in the old stack and the write side's in
+                // the new one; the old buffer stays alive (the retire
+                // below keeps it).
+                unsafe {
+                    std::ptr::copy_nonoverlapping(view.base, new_base, view.cap_words);
+                }
+                view.base = new_base;
+                view.cap_words = bigger.len();
+                // SAFETY (D35): under the grow mutex; the retired chain
+                // has no other accessor until close (&mut).
+                unsafe {
+                    let active = &mut *self.active.get();
+                    let old = active.take().expect("mt store: reserve without a store");
+                    (*self.retired.get()).push(old);
+                    *active = Some(bigger);
+                }
+            }
+            view.rows = new_rows;
+            // SAFETY (D35): under the grow mutex, the publish cannot
+            // interleave a reader (every reader holds this mutex).
+            unsafe { *self.view.get() = view };
+            let epoch = self.epoch.load(AtomicOrdering::Relaxed) + 1;
+            self.epoch.store(epoch, AtomicOrdering::Release);
+            Ok((
+                base_id,
+                MtViewSnapshot {
+                    base: view.base,
+                    rows: view.rows,
+                    epoch,
+                },
+            ))
+        }
+
+        /// The parallel-path word read: the pocket's hot half. The
+        /// caller passes its snapshot; the id, slot and epoch are
+        /// debug-checked against the snapshot's geometry and the store's
+        /// mode. In release the only operation left is the raw load; the
+        /// release-mode race rule is the claim discipline (a row is only
+        /// touched by the worker holding its claim).
+        #[inline]
+        pub(crate) fn par_word(
+            &self,
+            id: u32,
+            slot: usize,
+            snapshot: &MtViewSnapshot,
+            stride: usize,
+        ) -> u64 {
+            debug_assert!(snapshot.epoch != 0, "par access with a dormant snapshot");
+            debug_assert!(
+                (id as usize) < snapshot.rows,
+                "par access beyond the snapshot frontier - refresh first"
+            );
+            debug_assert!(slot < stride, "slot out of row");
+            debug_assert!(
+                snapshot.epoch <= self.epoch.load(AtomicOrdering::Relaxed),
+                "snapshot from a future epoch"
+            );
+            // SAFETY (D35): the snapshot's buffer is alive for the whole
+            // phase (retire keeps grown-out stores); the geometry was
+            // debug-checked above; value races are excluded by the claim
+            // discipline of the sidecar.
+            unsafe { *snapshot.base.add(id as usize * stride + slot) }
+        }
+
+        /// The write mirror of `par_word`: the same pocket, the same
+        /// rules, a raw store.
+        #[inline]
+        pub(crate) fn par_set_word(
+            &self,
+            id: u32,
+            slot: usize,
+            w: u64,
+            snapshot: &MtViewSnapshot,
+            stride: usize,
+        ) {
+            debug_assert!(snapshot.epoch != 0, "par access with a dormant snapshot");
+            debug_assert!(
+                (id as usize) < snapshot.rows,
+                "par access beyond the snapshot frontier - refresh first"
+            );
+            debug_assert!(slot < stride, "slot out of row");
+            debug_assert!(
+                snapshot.epoch <= self.epoch.load(AtomicOrdering::Relaxed),
+                "snapshot from a future epoch"
+            );
+            // SAFETY (D35): as par_word.
+            unsafe { *snapshot.base.add(id as usize * stride + slot) = w }
+        }
+    }
+}
+
+pub(crate) use mt_store::{MtStore, MtViewSnapshot};
 
 /// The traversal cursor: the next id to hand out (C pathitem; plain data,
 /// ADR 0002 section 4 - no storage reference escapes).
@@ -880,5 +1278,120 @@ mod tests {
         for slot in 0..p.stride() {
             assert_eq!(p.word(NULL_ROW, slot as usize), 0);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // D35: the parallel-path store wrapper (issue #90 ticket (a)).
+    // Pinned by construction, never via the C oracle; the scoped-thread
+    // tests double as the Miri MT subset's smallest members.
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn mt_store_round_trips_the_serial_store_bytes() {
+        let mut p = pool(16, 4, 0, false); // stride 2
+        let a = p.alloc().unwrap();
+        p.set_word(a, 0, 0xABCD);
+        p.set_word(a, 1, 0xEF01);
+        let rows = p.handed_rows;
+        let stride = p.stride as usize;
+        let expected = p.words.clone();
+        let snap = p.mt_open();
+        // the parallel view sees the same bytes
+        assert_eq!(p.mt.par_word(a, 0, &snap, stride), 0xABCD);
+        assert_eq!(p.mt.par_word(a, 1, &snap, stride), 0xEF01);
+        // and a parallel write lands in the shared store
+        p.mt.par_set_word(a, 1, 0x1234, &snap, stride);
+        p.mt_close(rows);
+        let mut back = expected;
+        back[a as usize * stride + 1] = 0x1234;
+        assert_eq!(p.words, back);
+        // the serial accessors are in force again
+        assert_eq!(p.word(a, 1), 0x1234);
+    }
+
+    #[test]
+    fn mt_store_serves_a_scoped_worker_and_grows() {
+        let mut p = pool(16, 4, 0, false);
+        let rows0 = p.handed_rows;
+        let stride = p.stride as usize;
+        let snap = p.mt_open();
+        // reserve a block beyond the frontier: growth + a refreshed view
+        let (base, snap2) = p.mt.reserve_rows(8, stride).expect("reserve");
+        assert_eq!(base as usize, rows0);
+        assert!(snap2.rows() >= snap.rows() + 8);
+        // a worker thread writes a fresh row through &self
+        let mt = &p.mt;
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                mt.par_set_word(base, 0, 77, &snap2, stride);
+                mt.par_set_word(base, 1, 78, &snap2, stride);
+            });
+        });
+        assert_eq!(p.mt.par_word(base, 0, &snap2, stride), 77);
+        p.mt_close(rows0 + 8);
+        // back on the serial side the rows are materialized and hold
+        // the worker's values
+        assert_eq!(p.word(base, 0), 77);
+        assert_eq!(p.word(base, 1), 78);
+        assert!(p.handed_rows >= rows0 + 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "beyond the snapshot frontier")]
+    fn mt_store_stale_snapshot_cannot_address_new_rows() {
+        let mut p = pool(16, 4, 0, false);
+        let stride = p.stride as usize;
+        let snap = p.mt_open();
+        let (base, _snap2) = p.mt.reserve_rows(8, stride).expect("reserve");
+        // a stale snapshot (the pre-growth one) must not address the
+        // reserved rows: the debug guard fires before the load.
+        let _ = p.mt.par_word(base, 0, &snap, stride);
+    }
+
+    #[test]
+    fn mt_store_two_workers_write_disjoint_rows() {
+        let mut p = pool(16, 4, 0, false);
+        let rows0 = p.handed_rows;
+        let stride = p.stride as usize;
+        let _snap = p.mt_open();
+        let (b, snap) = p.mt.reserve_rows(16, stride).expect("reserve");
+        let mt = &p.mt;
+        std::thread::scope(|s| {
+            let w1 = s.spawn(move || {
+                for i in 0..8u32 {
+                    mt.par_set_word(b + i, 0, 100 + i as u64, &snap, stride);
+                }
+            });
+            let w2 = s.spawn(move || {
+                for i in 8..16u32 {
+                    mt.par_set_word(b + i, 1, 200 + i as u64, &snap, stride);
+                }
+            });
+            w1.join().unwrap();
+            w2.join().unwrap();
+        });
+        for i in 0..8u32 {
+            assert_eq!(p.mt.par_word(b + i, 0, &snap, stride), 100 + i as u64);
+            assert_eq!(p.mt.par_word(b + 8 + i, 1, &snap, stride), 208 + i as u64);
+        }
+        p.mt_close(rows0 + 16);
+    }
+
+    #[test]
+    fn mt_store_growth_keeps_the_old_words_and_amortizes() {
+        let mut p = pool(16, 4, 0, false);
+        let a = p.alloc().unwrap();
+        p.set_word(a, 1, 0x5EEDED);
+        let rows0 = p.handed_rows;
+        let stride = p.stride as usize;
+        let _ = p.mt_open();
+        let (b, snap) = p.mt.reserve_rows(64, stride).expect("reserve");
+        // the old row is intact through the refreshed view
+        assert_eq!(p.mt.par_word(a, 1, &snap, stride), 0x5EEDED);
+        // the doubling policy: one reservation of 64 rows on a
+        // store of rows0*stride words must at least double the view
+        assert!(snap.rows() >= 64 + rows0);
+        p.mt_close(rows0 + (b as usize - rows0) + 64);
+        assert_eq!(p.word(a, 1), 0x5EEDED);
     }
 }
