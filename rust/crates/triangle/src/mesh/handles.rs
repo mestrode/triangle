@@ -25,11 +25,6 @@
 //! the range invariant needs pool state and is enforced at the
 //! chokepoint decode sites (mesh/mesh/slots.rs) and the pool seam (mesh/mesh/pool.rs).
 //! Release builds compile no check.
-//!
-//! Stage-1 note: items here are consumed by the not-yet-transliterated
-//! modules per docs/function-mapping.md; the blanket below silences the
-//! ahead-of-use dead_code and is removed when they land.
-#![allow(dead_code)]
 
 /// The null row id: the all-zero word keeps the C NULL meaning. C: a NULL
 /// `triangle*`/`subseg*` slot value, never decoded.

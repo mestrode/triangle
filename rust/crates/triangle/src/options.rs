@@ -18,11 +18,6 @@
 //! normalized Behavior exactly where C consumes a behavior struct after
 //! its parsecommandline/behavior_update tail.
 
-// The Behavior fields mirror struct behavior one-to-one ahead of the
-// modules that read them; the blanket silences that ahead-of-use
-// dead_code and is removed field by field as the core lands.
-#![allow(dead_code)]
-
 use std::f64::consts::PI;
 
 use crate::error::Error;
@@ -631,6 +626,8 @@ impl Behavior {
     /// C computes them in the parsecommandline tail instead). Tests
     /// assembling a Behavior mirror C defaulting a behavior struct
     /// before its update.
+    #[cfg(test)] // test-seam: the crate-wide test builder; every caller sits in a
+                 // #[cfg(test)] module (no production caller exists, in C's shape)
     pub(crate) fn default_form() -> Behavior {
         Options::new().behavior()
     }

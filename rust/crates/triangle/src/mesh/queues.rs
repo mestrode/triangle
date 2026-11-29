@@ -123,11 +123,14 @@ impl BadSubsegs {
 
     /// The pool geometry reads of the mesh tests (WordPool::stride /
     /// WordPool::block_items through the seam).
+    #[cfg(test)] // test-seam: the mesh-test geometry reads; the production
+                 // profile compiles no caller
     pub(super) fn stride(&self) -> u32 {
         self.pool.stride()
     }
 
     /// As `stride` (WordPool::block_items through the seam).
+    #[cfg(test)] // as `stride`
     pub(super) fn block_items(&self) -> u32 {
         self.pool.block_items()
     }
@@ -265,11 +268,14 @@ impl BadTriangles {
 
     /// The pool geometry reads of the mesh tests (WordPool::stride /
     /// WordPool::block_items through the seam).
+    #[cfg(test)] // test-seam: the mesh-test geometry reads; the production
+                 // profile compiles no caller
     pub(super) fn stride(&self) -> u32 {
         self.pool.stride()
     }
 
     /// As `stride` (WordPool::block_items through the seam).
+    #[cfg(test)] // as `stride`
     pub(super) fn block_items(&self) -> u32 {
         self.pool.block_items()
     }

@@ -38,11 +38,6 @@
 //! construction and the pool tests. Release builds compile no check at
 //! all; debug_assert and cfg(debug_assertions) leave no trace in the
 //! release binary.
-//!
-//! Stage-1 note: items here are consumed by the not-yet-transliterated
-//! traversing modules per docs/function-mapping.md; the blanket below
-//! silences the ahead-of-use dead_code and is removed when they land.
-#![allow(dead_code)]
 
 use std::cmp::Ordering;
 

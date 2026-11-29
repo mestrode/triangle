@@ -24,12 +24,6 @@
 //!
 //! C vertex pointers mirror to vertex row ids (D1); pool storage is touched
 //! only through mesh/mesh/slots.rs; OOM routes through the landed pool bridge.
-//!
-//! Stage-1 note: consumers are algorithm/algorithm/delaunay.rs/algorithm/segments.rs/algorithm/algorithm/refine.rs/algorithm/algorithm/quality.rs
-//! and the api.rs entry points; api.rs wiring and algorithm/algorithm/quality.rs have landed,
-//! the remaining ioarrays/refine consumers carry their own notes; the
-//! blanket below silences ahead-of-use dead_code until they land.
-#![allow(dead_code)]
 
 use crate::algorithm::locate::{locate, precise_locate, LocateResult};
 use crate::algorithm::quality::{check_seg_for_encroachment, in_lens, test_triangle};
@@ -53,8 +47,9 @@ use crate::predicates::{counterclockwise, incircle};
 pub(crate) enum InsertVertexResult {
     /// C SUCCESSFULVERTEX.
     SuccessfulVertex = 0,
-    /// C ENCROACHINGVERTEX (unreachable until the algorithm/algorithm/quality.rs rows land;
-    /// see the module doc).
+    /// C ENCROACHINGVERTEX (set by insertvertex's triflaws branch;
+    /// read by the quality rows, algorithm/quality.rs and
+    /// algorithm/refine.rs).
     EncroachingVertex = 1,
     /// C VIOLATINGVERTEX.
     ViolatingVertex = 2,

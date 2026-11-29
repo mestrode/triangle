@@ -15,11 +15,11 @@
 //! getStarPoints/getNeighborsVertex, the wedge intersections
 //! getWedgeIntersectionWithoutMaxAngle/getWedgeIntersectionWithMaxAngle,
 //! polygonAngles/testPolygonAngle/testTriangleAngle and
-//! minDistanceToNeigbor. Stage-1 acute C (#43) lands the
-//! findNewSPLocation family and lifts algorithm/algorithm/refine.rs's D16 funnel marker:
+//! minDistanceToNeigbor. Stage-1 acute C (#43) landed the
+//! findNewSPLocation family and lifted algorithm/algorithm/refine.rs's D16 funnel marker:
 //! the dispatcher and its two variants consume the landed substrate,
 //! splittriangle calls the family live at triangle.c:7437, and the
-//! ahead-of-use dead_code allows of the substrate retire.
+//! ahead-of-use dead_code allows of the substrate are retired.
 //!
 //! Module-level C state mirrored here: compConst (acute.c:81, the "for
 //! comparing real numbers" epsilon); PI is C's triangle_config.h:159
@@ -215,8 +215,8 @@ pub(crate) fn acute_pool_resize(n: i32, p: &mut AcutePool) {
 /// it with local tolerances, exactly as the same-named body-local
 /// constants shadow this crate constant. The mesh-coupled readers
 /// getStarPoints (acute.c:2109-2110) and getNeighborsVertex (acute.c:
-/// 2159-2184) compare vertex coordinates against it; they land with
-/// this PR, retiring the ahead-of-use state.
+/// 2159-2184) compare vertex coordinates against it; they landed with
+/// stage-1 acute, retiring the ahead-of-use state.
 #[allow(non_snake_case)] // C-parity: the C name verbatim (acute.c:81)
 #[allow(non_upper_case_globals)] // C-parity: the C name verbatim (acute.c:81)
 pub(crate) const COMP_CONST: f64 = 1.0e-80;
@@ -4773,8 +4773,8 @@ pub(crate) fn half_plane_intersection(
 /// (acute.c:3094).
 ///
 /// The only C call site is halfPlaneIntersection (acute.c:3048), which
-/// lands with this PR (stage-1 acute B): the split is now reachable
-/// from the wedge intersections.
+/// landed with stage-1 acute B: the split is reachable from the wedge
+/// intersections.
 #[allow(non_snake_case)] // C-parity: the C name verbatim (acute.c:3096)
 #[allow(clippy::needless_late_init)] // C-parity: C's declaration block
                                      // (acute.c:3102-3112) and the
