@@ -244,7 +244,7 @@ side changes; the function names are the stable key).
 | `file_write_eps` | triangle_io.c:312 | `io/marshal.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46); composes the io/eps.rs unit (triangle_io.c:331-347); untouched by the issue #70 extraction (EPS is mesh presentation, io/eps.rs stays) |
 | `readline` | triangle_io.c:370 | `triangle-io` (parse) | `read_line` | IO | landed in the I/O-phase PR (#46); INPUTLINESIZE, '#' comments, the number-lookahead charset, the rescan loop; moved to the triangle-io crate by the issue #70 extraction (migration table below) |
 | `findfield` | triangle_io.c:401 | `triangle-io` (parse) | `find_field` | IO | landed in the I/O-phase PR (#46); moved to the triangle-io crate by the issue #70 extraction (migration table below) |
-| `file_readnodes_internal` | triangle_io.c:432 | `triangle-io` (parse) | `parse_node_section` | IO | landed in the I/O-phase PR (#46); firstnode captured at i == 0, the attribute/marker defaults fill (triangle_io.c:432-536); moved to the triangle-io crate by the issue #70 extraction (migration table below), over the neutral NodeFile (the poly zero-count arm reports separate_file) |
+| `file_readnodes_internal` | triangle_io.c:432 | `triangle-io` (parse) | `parse_node_section` | IO | landed in the I/O-phase PR (#46); firstnode captured at i == 0, the attribute/marker defaults fill (triangle_io.c:432-536); moved to the triangle-io crate by the issue #70 extraction (migration table below), over the neutral NodeFile (the poly zero-count arm reports separate_file); the fill's conversion share (the MeshInput stores) moved into io/intake.rs by the issue #78 intake rung (migration table below) |
 | `file_readsegments_internal` | triangle_io.c:546 | `triangle-io` (parse) | `parse_segments_section` | IO | landed in the I/O-phase PR (#46); moved to the triangle-io crate by the issue #70 extraction (migration table below) |
 | `file_readholes_internal` | triangle_io.c:616 | `triangle-io` (parse) | `parse_holes_regions_section` | IO | landed in the I/O-phase PR (#46); the missing-area branch copies the attribute (triangle_io.c:694); moved to the triangle-io crate by the issue #70 extraction (migration table below) |
 | `file_readnodes` | triangle_io.c:712 | `triangle-io` (parse) | `read_node_file` | IO | landed in the I/O-phase PR (#46); moved to the triangle-io crate by the issue #70 extraction (migration table below) |
@@ -277,10 +277,10 @@ side changes; the function names are the stable key).
 | `triangle_write_edges` | triangle_api.c:466 | `io/marshal.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open (fopen NULL -> TRI_FILE_OPEN dissolves into File::open's Error::Io, D8) and calls the io/marshal.rs writer through the D15 RefCell bridge |
 | `triangle_write_neighbors` | triangle_api.c:475 | `io/marshal.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open (fopen NULL -> TRI_FILE_OPEN dissolves into File::open's Error::Io, D8) and calls the io/marshal.rs writer through the D15 RefCell bridge |
 | `triangle_write_eps` | triangle_api.c:484 | `io/marshal.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open (fopen NULL -> TRI_FILE_OPEN dissolves into File::open's Error::Io, D8) and calls the io/marshal.rs writer through the D15 RefCell bridge |
-| `triangle_read_nodes` | triangle_api.c:493 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006) |
-| `triangle_read_poly` | triangle_api.c:509 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006) |
-| `triangle_read_elements` | triangle_api.c:525 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006) |
-| `triangle_read_area` | triangle_api.c:541 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006) |
+| `triangle_read_nodes` | triangle_api.c:493 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006); the issue #78 intake rung moves that conversion into io/intake.rs (migration table below), api.rs keeps the filename adapters |
+| `triangle_read_poly` | triangle_api.c:509 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006); the issue #78 intake rung moves that conversion into io/intake.rs (migration table below), api.rs keeps the filename adapters |
+| `triangle_read_elements` | triangle_api.c:525 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006); the issue #78 intake rung moves that conversion into io/intake.rs (migration table below), api.rs keeps the filename adapters |
+| `triangle_read_area` | triangle_api.c:541 | `api.rs` | same name (snake_case) | IO | landed in the I/O-phase PR (#46): the api.rs wrapper owns the open and fills MeshInput through the readers (fopen NULL -> Error::Io, D8; the reader status funnels per D8); since the issue #70 extraction the readers live in the triangle-io crate and the api.rs seam converts the neutral files into MeshInput (ADR 0006); the issue #78 intake rung moves that conversion into io/intake.rs (migration table below), api.rs keeps the filename adapters |
 
 ## Interchange-crate migration (issue #70, ADR 0006)
 
@@ -293,7 +293,7 @@ re-export module of the v0 public items (`g`, `g_padded`,
 `g_padded_left`); the Mesh-bound writers stay in `src/io/mod.rs` (until the issue #72 output-phase migration below)
 and call across the crate boundary, and the `api.rs` read wrappers
 stay put and convert the neutral files into MeshInput at a private
-seam.
+seam (until the issue #78 intake migration below).
 
 | Moved unit | Old path (triangle crate) | New path (triangle-io) | C anchor (unchanged) |
 | --- | --- | --- | --- |
@@ -367,6 +367,26 @@ the concurrent claim queue in behind this seam.
 | queuefront sweep + firstnonemptyq reset (inline in enforce_quality) | `src/algorithm/refine.rs` | `BadTriangles::reset`, `src/mesh/queues.rs` | triangle.c:7559-7561 |
 | lattice fields `queuefront`/`queuetail`/`nextnonemptyq`/`firstnonemptyq` | `src/mesh/mod.rs` (Mesh fields) | private fields of `BadTriangles`, `src/mesh/queues.rs` | triangle.h:502-505 |
 | the badsubseg/badtriangle pools | `src/mesh/mod.rs` (Mesh fields) | inside `BadSubsegs`/`BadTriangles`, `src/mesh/queues.rs` | triangle.h:271-274, 277-286 |
+
+## Intake-seam migration (issue #78)
+
+The intake rung moved the parse-and-convert work of the four
+interchange readers into one deep module,
+`rust/crates/triangle/src/io/intake.rs`, behind one interface over
+open readers; the api.rs read wrappers stay as filename adapters
+(File::open plus one call), the public signatures and the error
+surface unchanged. C anchors are unchanged; the neutral triangle-io
+types stay below the module's interface, and the api.rs wrappers'
+File::open error handling (D31's equivalence class) does not move.
+
+| Moved unit | Old path (triangle crate) | New path | C anchor (unchanged) |
+| --- | --- | --- | --- |
+| `load_nodes` (the file_readnodes_internal fill: the point/attribute/marker stores, the attribute-count store at 491, the poly zero-count arm's point clear at 472-477) | `src/api.rs` (inline in the read wrappers) | `src/io/intake.rs` as `load_nodes` (private) | triangle_io.c:432-546 |
+| `triangle_read_nodes` conversion share (the `read_node_file` call, the fill, the firstnumber propagation) | `src/api.rs` | `src/io/intake.rs` as `read_nodes` (pub(crate), open reader) | triangle_api.c:493-508 |
+| `triangle_read_poly` conversion share (the `read_poly_file` call, the fill, the conditional firstnumber arm, the segments/holes/regions extends) | `src/api.rs` | `src/io/intake.rs` as `read_poly` (pub(crate), open reader) | triangle_api.c:509-523 |
+| `triangle_read_elements` conversion share (the `read_ele_file` call, the corner/attribute stores, the flat extends) | `src/api.rs` | `src/io/intake.rs` as `read_elements` (pub(crate), open reader) | triangle_api.c:525-539 |
+| `triangle_read_area` conversion share (the numelements derivation, the `read_area_file` call, the areas extend) | `src/api.rs` | `src/io/intake.rs` as `read_area` (pub(crate), open reader) | triangle_api.c:541-555 |
+| the triangle-io error mapping (`io_error`: Read -> Error::Io with the same io::Error payload, Input -> Error::Input with the exact TRI_FAILURE payload) | `src/api.rs` | `src/io/intake.rs` as `io_error` (private) | the TRI_FILE_READ / TRI_FAILURE classes (triangle_io.c read sites; D31) |
 
 ## Types and macros (triangle.h and friends)
 

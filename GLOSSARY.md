@@ -59,6 +59,10 @@ _Avoid_: wrapper script, argument compatibility set
 The numbering + marshalling + serialization of the six mesh-bound artifacts as one phase (ADR 0005's phase (e)), owned by io/marshal.rs behind one record seam per artifact.
 _Avoid_: writer bundle, I/O layer
 
+**Intake**:
+The parse-and-convert phase turning the four interchange files (.node/.poly/.ele/.area) into MeshInput behind one seam, owned by io/intake.rs; the readers of api.rs are filename adapters over it.
+_Avoid_: read layer, input loader
+
 ## Data model
 
 **Packed handle**:
