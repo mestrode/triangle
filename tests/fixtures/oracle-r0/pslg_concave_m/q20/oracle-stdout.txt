@@ -1,0 +1,10 @@
+
+Statistics:
+
+  Input vertices: 156
+
+  Mesh vertices: 260
+  Mesh triangles: 480
+  Mesh edges: 739
+  Mesh exterior boundary edges: 38
+
