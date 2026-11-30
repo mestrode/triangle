@@ -285,11 +285,24 @@ def main():
     ratios = [r["ratio"] for r in rows]
     gm = geomean(ratios)
     worst = max(rows, key=lambda r: r["ratio"])
+    # Bench geomean-axis amendment (issue #90, maintainer-ratified in that
+    # rung's ticket, mirroring the issue #64 amendment pattern; the protocol
+    # of record in tools/oracle/README.md): the BINDING geomean is computed
+    # over the l-class rows EXCLUDING the -r families; the -r l-rows are
+    # advisory, treated like the m class (the -r families read staged, sealed
+    # base meshes - a different input regime with mesh-load I/O in the
+    # measured wall time, not a fresh meshing kernel). The aggregate total
+    # ratio over m+l, the per-run ceiling and every other axis are
+    # unchanged. When the timed set carries no l-class non-r rows (a
+    # filtered diagnostic run), the binding axis falls back to all rows.
+    gm_rows = [r for r in rows if r["size"] == "l" and not r["family"].startswith("r")]
+    gm_binding = geomean([r["ratio"] for r in gm_rows]) if gm_rows else gm
     log("")
     log("[bench] oracle total (sum of per-run medians):    %.4f s" % total_base)
     log("[bench] candidate total (sum of per-run medians): %.4f s" % total_cand)
     log("[bench] total ratio (candidate/oracle):          %.3f" % (total_cand / total_base))
     log("[bench] geometric mean of per-run ratios:        %.3f" % gm)
+    log("[bench] binding geomean (l-class, -r excluded, issue #90 amendment): %.3f" % gm_binding)
     log("[bench] worst per-run ratio: %.3f (%s/%s)"
         % (worst["ratio"], worst["case"], worst["family"]))
 
@@ -331,6 +344,8 @@ def main():
             "candidate_sum_medians_s": total_cand,
             "total_ratio": total_cand / total_base,
             "geomean_ratio": gm,
+            "geomean_binding_ratio": gm_binding,
+            "geomean_binding_axis": "l-class rows excluding the -r families (issue #90 amendment)",
             "worst_ratio": worst["ratio"],
             "worst_case": "%s/%s" % (worst["case"], worst["family"]),
             "by_size": by_size,
