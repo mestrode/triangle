@@ -19,7 +19,9 @@ case-level 'gzipped' flag in MANIFEST.json decides the on-disk file name
 This script is the explicit refresh act for the frozen fixtures: re-running
 it regenerates the fixture set byte-identically from the pinned oracle. Any
 intentional change to meshing behavior refreshes fixtures through its own
-ticket and PR.
+ticket and PR. Input and rbase hashes recorded in MANIFEST.json (from the
+corpus manifest) are re-verified against the bytes actually frozen; a
+mismatch aborts the freeze.
 
 Usage:
   python3 tools/oracle/freeze_fixtures.py               default target
@@ -53,6 +55,9 @@ def die(msg):
 def read_file(path):
     with open(path, "rb") as f:
         return f.read()
+
+def file_meta(path, data):
+    return {"sha256": dh.sha256_file(path), "bytes": len(data)}
 
 
 def main():
@@ -115,16 +120,29 @@ def main():
         blobs = {}
         metas = {}
         for name in ("input.node", "input.poly"):
-            data = read_file(os.path.join(corpus_case, name))
+            src_path = os.path.join(corpus_case, name)
+            data = read_file(src_path)
             blobs[name] = data
-            metas[name] = {"sha256": dh.sha256_file(os.path.join(corpus_case, name)), "bytes": len(data)}
+            metas[name] = file_meta(src_path, data)
+            # The MANIFEST records the corpus manifest's input hashes; verify
+            # them against the bytes actually frozen so the record can never
+            # silently disagree with the frozen files.
+            recorded = case["input"]["node" if name.endswith(".node") else "poly"]["sha256"]
+            if metas[name]["sha256"] != recorded:
+                die("corpus manifest hash mismatch for %s/%s - the corpus drifted; "
+                    "regenerate it with tools/oracle/generate_corpus.py" % (case["id"], name))
         for base in case.get("rbase", {}).values():
             src_dir = os.path.join(corpus_case, base["dir"])
             for fname in sorted(os.listdir(src_dir)):
+                src_path = os.path.join(src_dir, fname)
                 rel = base["dir"] + "/" + fname
-                data = read_file(os.path.join(src_dir, fname))
+                data = read_file(src_path)
                 blobs[rel] = data
-                metas[rel] = {"sha256": dh.sha256_file(os.path.join(src_dir, fname)), "bytes": len(data)}
+                metas[rel] = file_meta(src_path, data)
+                recorded = base["files"][fname]
+                if metas[rel]["sha256"] != recorded:
+                    die("corpus manifest hash mismatch for %s/%s - the corpus drifted; "
+                        "regenerate it with tools/oracle/generate_corpus.py" % (case["id"], rel))
 
         families = {}
         family_blobs = {}
@@ -206,7 +224,7 @@ def main():
     manifest_path = os.path.join(out, "MANIFEST.json")
     with open(manifest_path, "w") as f:
         json.dump(frozen, f, indent=2, sort_keys=True)
-        f.write(os.linesep)
+        f.write("\n")
 
     print("[freeze] cases: %d  runs: %d  files: %d" % (len(frozen["cases"]), total_runs, total_files))
     print("[freeze] oracle sha256: %s" % oracle_sha)
