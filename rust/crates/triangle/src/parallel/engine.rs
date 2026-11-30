@@ -202,6 +202,46 @@ pub(crate) struct ParShared<'a> {
     /// The workers' shard exports (the scoped-join merge input; the
     /// scheduler sorts by key for the deterministic owner order).
     pub(crate) shard_outs: Mutex<Vec<ShardOut>>,
+    /// The pessimistic single-flight gate (the liveness backstop of
+    /// the optimistic claim discipline): after repeated consecutive
+    /// conflicts a worker arms the gate and claims the solo slot;
+    /// every other worker pauses at its item boundary until the solo
+    /// item lands. The arm is STICKY for the rest of the phase: a
+    /// hot worst-bucket locality (the quality queues pop the worst
+    /// bucket first, so concurrent workers keep claiming stars in the
+    /// same mesh region) turns the optimistic mode into a conflict
+    /// storm whose symmetric backoff sleeps cost orders of magnitude
+    /// more wall time than the serialization - pulsing the gate off
+    /// after every landed solo item just restarts the storm
+    /// (grid_l/q20 at T=2: no completion inside 120 s against a 5.7
+    /// ms serial run, both workers resident in the backoff
+    /// nanosleeps). Sticky-armed, the phase degrades to strict
+    /// item-boundary alternation - serialized scheduling, unchanged
+    /// claim discipline (every claim check still runs; Miri still
+    /// validates it), serial-order-of-magnitude completion time; the
+    /// scheduling knob is the CPX42 gate rung's business, not this
+    /// substrate's. Waits happen only at item boundaries and
+    /// in-flight items always end, so the gate can neither deadlock
+    /// nor starve: the solo owner's item runs against zero foreign
+    /// claims and must complete.
+    pub(crate) gate: Mutex<PessGate>,
+    /// The gate's wakeup channel.
+    pub(crate) gate_cv: std::sync::Condvar,
+}
+
+/// The pessimistic gate state: the count of in-flight items, the
+/// sticky armed flag (set once any worker accumulates enough
+/// consecutive conflicts; never cleared inside the phase) and the
+/// key of the worker that owns the solo slot (None = the optimistic
+/// mode, items run concurrently).
+#[derive(Default)]
+pub(crate) struct PessGate {
+    /// In-flight items (begun, not yet ended).
+    pub(crate) active: u32,
+    /// The sticky single-flight arm (see ParShared::gate).
+    pub(crate) armed: bool,
+    /// The solo slot's owner key.
+    pub(crate) solo_owner: Option<u32>,
 }
 
 impl<'a> ParShared<'a> {
@@ -221,6 +261,50 @@ impl<'a> ParShared<'a> {
 
     fn take_error(&self) -> Option<Error> {
         self.error.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// One item begins. A heated worker (repeated consecutive
+    /// conflicts) arms the sticky gate; an armed gate runs every item
+    /// solo (strict item-boundary alternation), an unarmed one runs
+    /// items concurrently until the first arm. The claimant of the
+    /// solo slot waits for the in-flight items to end first; every
+    /// other worker then pauses at its own begin until the solo item
+    /// lands. Claims never block, so an in-flight item always ends
+    /// and both waits always finish.
+    fn item_begin(&self, key: u32, heated: bool) {
+        let mut st = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        if heated {
+            st.armed = true;
+        }
+        loop {
+            if st.solo_owner.is_none() {
+                if st.armed {
+                    st.solo_owner = Some(key);
+                    while st.active > 0 {
+                        st = self.gate_cv.wait(st).unwrap_or_else(|e| e.into_inner());
+                    }
+                }
+                break;
+            }
+            if st.solo_owner == Some(key) {
+                break;
+            }
+            st = self.gate_cv.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.active += 1;
+    }
+
+    /// One item ends: the in-flight count drops; the last one out
+    /// clears the solo slot and wakes the gate.
+    fn item_end(&self, key: u32) {
+        let mut st = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        st.active -= 1;
+        if st.active == 0 {
+            if st.solo_owner == Some(key) {
+                st.solo_owner = None;
+            }
+            self.gate_cv.notify_all();
+        }
     }
 }
 
@@ -244,10 +328,15 @@ pub(crate) struct ParCtx<'w, 'a> {
     /// CLAIM_FREE or CLAIM_DEAD).
     pub(crate) key: u32,
     /// The rows claimed for the current item ((pool, row) tags).
-    claimed: HashSet<(u8, u32)>,
+    /// Interior mutability: the claim-on-read discipline (ADR 0005
+    /// section 5) claims from the &self read accessors, so the
+    /// per-item book rides RefCell/Cell (the ctx is worker-owned
+    /// and never shared, the same ruling as the Behavior storage).
+    claimed: std::cell::RefCell<HashSet<(u8, u32)>>,
     /// The first-write journal: the pre-item row words of every row
-    /// the item wrote (the abort replay's source).
-    journal: HashMap<(u8, u32), Vec<u64>>,
+    /// the item touched (the abort replay's source; claim-on-read
+    /// journals read-claimed rows too - their replay is a no-op).
+    journal: std::cell::RefCell<HashMap<(u8, u32), Vec<u64>>>,
     /// The rows allocated this item, in order (the abort retires
     /// them).
     alloced: Vec<(u8, u32)>,
@@ -260,9 +349,18 @@ pub(crate) struct ParCtx<'w, 'a> {
     enqueued: Vec<(u8, u32)>,
     /// The item's hull-edge delta (rolled back on abort).
     hull_grows: i64,
-    /// The conflict flag: a word write hit a foreign-claimed row.
-    /// The loop-head checks and the driver backstop raise it.
-    pub(crate) conflict: bool,
+    /// The conflict flag: a word write or read hit a foreign-claimed
+    /// row. The loop-head checks and the driver backstop raise it.
+    pub(crate) conflict: std::cell::Cell<bool>,
+    /// The item-local cycle bail (the MT remap of C m->phase.cyclefail
+    /// on the parallel path): the flip loop circled past twice the
+    /// live triangles, which on the MT path means the walk crossed
+    /// another item's in-flight cavity. Item-local, not global - the
+    /// abort rolls the walk back and the item retries on the
+    /// committed state; a genuine cycle (serial-path parity) would
+    /// persist across retries and hang visibly instead of failing
+    /// the whole run.
+    pub(crate) item_cyclefail: bool,
     /// The five shards, pool-index order.
     shards: [PoolShard; POOLS],
     /// The five store snapshots, pool-index order.
@@ -299,13 +397,14 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             shared,
             cfg,
             key,
-            claimed: HashSet::new(),
-            journal: HashMap::new(),
+            claimed: std::cell::RefCell::new(HashSet::new()),
+            journal: std::cell::RefCell::new(HashMap::new()),
             alloced: Vec::new(),
             killed: Vec::new(),
             enqueued: Vec::new(),
             hull_grows: 0,
-            conflict: false,
+            conflict: std::cell::Cell::new(false),
+            item_cyclefail: false,
             shards: [
                 PoolShard::new(key, BLOCK_TRI),
                 PoolShard::new(key, BLOCK_SUB),
@@ -343,13 +442,14 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// (C's flip-stack bookkeeping is per-insert; the pool rows stay
     /// serial-owned, the scratch here is per-worker).
     fn begin_item(&mut self) {
-        self.claimed.clear();
-        self.journal.clear();
+        self.claimed.borrow_mut().clear();
+        self.journal.borrow_mut().clear();
         self.alloced.clear();
         self.killed.clear();
         self.enqueued.clear();
         self.hull_grows = 0;
-        self.conflict = false;
+        self.conflict.set(false);
+        self.item_cyclefail = false;
         self.flip_scratch.clear();
         self.lastflip = NULL_ROW;
     }
@@ -369,8 +469,14 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     fn abort_item(&mut self) {
         // 1. replay the journal: every touched row returns to its
         //    pre-item words.
-        for (&(pool, row), words) in &self.journal {
-            self.write_row_raw(pool, row, words);
+        let journal: Vec<((u8, u32), Vec<u64>)> = self
+            .journal
+            .borrow()
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
+        for ((pool, row), words) in journal {
+            self.write_row_raw(pool, row, &words);
         }
         // 2. resurrect the killed rows, reverse order (the shard's
         //    dead stack unwinds exactly). The book is cloned first:
@@ -384,15 +490,64 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 if shard.dead_top_for_abort() == Some(row) {
                     shard.pop_dead_for_abort();
                 }
+                // The kill removed the row from the claim book, but
+                // the resurrect re-stamps it owner: re-register it so
+                // the step-5 release frees the stamp. Without this
+                // the stamp leaks as a self-ghost claim and poisons
+                // every later claim on the row.
+                self.claimed.borrow_mut().insert((pool, row));
+                // The global live-tri counter (the flip-loop bound's
+                // denominator) was decremented at the kill; the
+                // resurrect rolls that back.
+                if pool == POOL_TRI {
+                    self.shared.live_tris.fetch_add(1, Ordering::Relaxed);
+                }
             }
         }
         // 3. retire the created rows (they return to the shard's dead
-        //    stack; the merge hands them to the serial pool).
+        //    stack; the merge hands them to the serial pool). Each
+        //    row carries its pool's serial dead-word idiom first -
+        //    the serial pool's consumers (the output row scans and
+        //    the dead-stack reuse) read them.
         let key = self.key;
-        for &(pool, row) in &self.alloced {
-            let side = &self.shared.sides[pool as usize];
-            if side.owner_of(row) == key {
+        let alloced = self.alloced.clone();
+        for &(pool, row) in &alloced {
+            if self.enqueued.iter().any(|&(p, r)| p == pool && r == row) {
+                // The row was handed off to the queue/FIFO
+                // mid-item (handoff): it is public now - the pop
+                // revalidation owns its lifecycle, and its payload
+                // may still describe the restored state truthfully.
+                // Retiring it here would recycle the id under the
+                // queue's linkage (aliasing); it stays live instead,
+                // never entering the shard's dead stack.
+                continue;
+            }
+            if self.shared.sides[pool as usize].owner_of(row) == key {
+                self.stamp_dead_idiom(pool, row);
+                let side = &self.shared.sides[pool as usize];
                 self.shards[pool as usize].dealloc(row, side);
+                // The global live-tri counter was incremented at the
+                // alloc; the retire rolls that back (the counter is
+                // the flip-loop bound's denominator - a leak inflates
+                // the bound and the walk slows geometrically).
+                if pool == POOL_TRI {
+                    self.shared.live_tris.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
+        }
+        // 3.5 withdraw the handed-off queue entries: their payload
+        //     was filled from this item's now-rolled-back state, so
+        //     their justification is gone. The null payload makes
+        //     the pop revalidation drop them (the null arms dealloc
+        //     the rows; the queue links stay intact). No other
+        //     worker can be past the target claim at this point
+        //     (the enqueue held it until here), so a failed claim
+        //     on the entry row itself means a popper is already
+        //     deallocating it - skipping is correct.
+        let enqueued: Vec<(u8, u32)> = self.enqueued.clone();
+        for (pool, row) in enqueued {
+            if self.ensure_claimed(pool, row) {
+                self.write_slot_raw(pool, row, 0, 0);
             }
         }
         // 4. roll the hull delta back.
@@ -409,14 +564,14 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// Release every claim of the item.
     fn release_claims(&mut self) {
         let key = self.key;
-        let tags: Vec<(u8, u32)> = self.claimed.drain().collect();
+        let tags: Vec<(u8, u32)> = self.claimed.borrow_mut().drain().collect();
         for (pool, row) in tags {
             let side = self.sides(pool);
             if side.owner_of(row) == key {
                 side.release(row, key);
             }
         }
-        self.claimed.clear();
+        self.claimed.borrow_mut().clear();
     }
 
     // -----------------------------------------------------------------
@@ -432,21 +587,22 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// single-row CAS of the incremental claim discipline. Returns
     /// false (and raises the conflict flag) when another worker holds
     /// the row.
-    pub(crate) fn ensure_claimed(&mut self, pool: u8, row: u32) -> bool {
+    pub(crate) fn ensure_claimed(&self, pool: u8, row: u32) -> bool {
         let tag = (pool, row);
-        if self.claimed.contains(&tag) {
+        if self.claimed.borrow().contains(&tag) {
             return true;
         }
         let side = self.sides(pool);
         if !side.try_claim(row, self.key) {
             self.shared.telemetry.record_conflict();
-            self.conflict = true;
+            self.conflict.set(true);
             return false;
         }
         self.shared.telemetry.record_claim();
-        self.claimed.insert(tag);
-        // The first-write journal: the pre-item words of the row.
-        self.journal.insert(tag, self.read_row_raw(pool, row));
+        self.claimed.borrow_mut().insert(tag);
+        // The first-touch journal: the pre-item words of the row.
+        let pre = self.read_row_raw(pool, row);
+        self.journal.borrow_mut().insert(tag, pre);
         true
     }
 
@@ -466,9 +622,43 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     // The word primitives: the D35 snapshot discipline
     // -----------------------------------------------------------------
 
+    /// The claiming word read (ADR 0005 section 5: "the algorithm only
+    /// reads rows under the same claims it holds"). Every row-word
+    /// read that feeds a decision - walks, lens tests, payload
+    /// checks - pins its row for the item's duration first. A row
+    /// claimed by another worker's in-flight item (or a dead row)
+    /// fails the claim: the conflict flag goes up and THIS read
+    /// returns the row's current word. The value is dirty (it may
+    /// even change under us), but it is never the null word (the
+    /// decoders assert on that), and it cannot escape the item: the
+    /// flag makes every enqueue path refuse the item's entries, the
+    /// driver unwinds it whole, and the journal replay erases every
+    /// row it wrote. Reads of own rows are free (the claim
+    /// short-circuits on the item's claimed set).
+    pub(crate) fn word(&self, pool: u8, id: u32, slot: usize) -> u64 {
+        // C's freed-words read (acute.c's relocation and Chew's
+        // deletion loop): a row THIS item killed sits on this
+        // worker's own shard dead stack - peers cannot reach it
+        // until the scoped-join merge - so its words are stable for
+        // the item's duration and C reads them after the delete
+        // (splittriangle's on-vertex check reads the deleted
+        // corner's coordinates). The claim discipline must not turn
+        // that legal read into a conflict. Rows killed by OTHER
+        // workers still take the dirty-read conflict path.
+        if self.sides(pool).owner_of(id) == CLAIM_DEAD
+            && self.killed.iter().any(|&(p, r)| p == pool && r == id)
+        {
+            return self.word_raw(pool, id, slot);
+        }
+        if !self.ensure_claimed(pool, id) {
+            return self.word_raw(pool, id, slot);
+        }
+        self.word_raw(pool, id, slot)
+    }
+
     /// The raw word read (no claim, no journal): the caller holds the
     /// row's claim or owns the row.
-    pub(crate) fn word(&self, pool: u8, id: u32, slot: usize) -> u64 {
+    pub(crate) fn word_raw(&self, pool: u8, id: u32, slot: usize) -> u64 {
         let mesh = self.shared.mesh;
         match pool {
             POOL_TRI => mesh.triangles.mt.par_word(
@@ -544,7 +734,9 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// The raw row read (the journal's snapshot source).
     fn read_row_raw(&self, pool: u8, id: u32) -> Vec<u64> {
         let stride = self.row_stride(pool);
-        (0..stride).map(|slot| self.word(pool, id, slot)).collect()
+        (0..stride)
+            .map(|slot| self.word_raw(pool, id, slot))
+            .collect()
     }
 
     /// The raw row write (the journal's replay target).
@@ -574,38 +766,13 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     // lattice, the only nesting this path ever takes).
     // -----------------------------------------------------------------
 
-    fn sync_snap(&mut self, pool: u8) {
+    /// The BADTRI snapshot refresh under the held grow guard (the
+    /// claim-queue critical section's own freshness step: refresh
+    /// would re-acquire the non-reentrant mutex).
+    fn sync_snap_badtri_under(&mut self, g: &std::sync::MutexGuard<'_, ()>) {
         let mesh = self.shared.mesh;
-        let stale = match pool {
-            POOL_TRI => self.snaps[POOL_TRI as usize].epoch != mesh.triangles.mt.current_epoch(),
-            POOL_SUB => self.snaps[POOL_SUB as usize].epoch != mesh.subsegs.mt.current_epoch(),
-            POOL_VX => self.snaps[POOL_VX as usize].epoch != mesh.vertices.mt.current_epoch(),
-            POOL_BADTRI => {
-                self.snaps[POOL_BADTRI as usize].epoch
-                    != mesh.badtriangles.mt_store().current_epoch()
-            }
-            _ => {
-                self.snaps[POOL_BADSUB as usize].epoch != mesh.badsubsegs.mt_store().current_epoch()
-            }
-        };
-        if stale {
-            match pool {
-                POOL_TRI => {
-                    self.snaps[POOL_TRI as usize] = mesh.triangles.mt.refresh();
-                }
-                POOL_SUB => {
-                    self.snaps[POOL_SUB as usize] = mesh.subsegs.mt.refresh();
-                }
-                POOL_VX => {
-                    self.snaps[POOL_VX as usize] = mesh.vertices.mt.refresh();
-                }
-                POOL_BADTRI => {
-                    self.snaps[POOL_BADTRI as usize] = mesh.badtriangles.mt_store().refresh();
-                }
-                _ => {
-                    self.snaps[POOL_BADSUB as usize] = mesh.badsubsegs.mt_store().refresh();
-                }
-            }
+        if self.snaps[POOL_BADTRI as usize].epoch != mesh.badtriangles.mt_store().current_epoch() {
+            self.snaps[POOL_BADTRI as usize] = mesh.badtriangles.mt_store().refresh_under(g);
         }
     }
 
@@ -614,7 +781,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     fn enqueue_claim(&mut self, row: u32) {
         let mesh = self.shared.mesh;
         let _g = mesh.badtriangles.mt_store().lock_growth();
-        self.sync_snap(POOL_BADTRI);
+        self.sync_snap_badtri_under(&_g);
         let s = self.snaps[POOL_BADTRI as usize];
         self.shared.tri_queue.enqueue(mesh, &s, row);
     }
@@ -623,7 +790,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     fn pop_claim(&mut self) -> Option<u32> {
         let mesh = self.shared.mesh;
         let _g = mesh.badtriangles.mt_store().lock_growth();
-        self.sync_snap(POOL_BADTRI);
+        self.sync_snap_badtri_under(&_g);
         let s = self.snaps[POOL_BADTRI as usize];
         self.shared.tri_queue.pop(mesh, &s)
     }
@@ -670,12 +837,40 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             ),
         }
         .map_err(MirFail::Oom)?;
-        self.claimed.insert((pool, row));
+        self.claimed.borrow_mut().insert((pool, row));
         self.alloced.push((pool, row));
         if pool == POOL_TRI {
             self.shared.live_tris.fetch_add(1, Ordering::Relaxed);
         }
         Ok(row)
+    }
+
+    /// The serial dead-row word idioms (slots.rs tri_dealloc's
+    /// killtri, sub_dealloc's killsubseg, vx_dealloc's DEAD_VERTEX
+    /// overlay, the badsubsegdealloc NULL org): the merge hands shard
+    /// dead rows to the serial pool verbatim, so every row retired
+    /// without passing through a mirror kill twin (the abort retire
+    /// of created rows) is stamped here. The stamp writes go through
+    /// the claiming setters; the rows are still claimed at this
+    /// point, so the writes land.
+    fn stamp_dead_idiom(&mut self, pool: u8, row: u32) {
+        match pool {
+            POOL_TRI => {
+                self.set_tri_slot(row, 1, 0);
+                self.set_tri_slot(row, 3, 0);
+            }
+            POOL_SUB => {
+                self.set_sub_slot(row, 1, 0);
+                self.set_sub_slot(row, 2, 0);
+            }
+            POOL_VX => {
+                self.vx_set_type(row, crate::mesh::slots::DEAD_VERTEX);
+            }
+            POOL_BADSUB => {
+                self.set_bad_sub_seg_org(row, NULL_ROW);
+            }
+            _ => {}
+        }
     }
 
     /// The kill path of the mirrors: a row this worker holds goes to
@@ -689,7 +884,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         debug_assert!(side.owner_of(row) == key, "dealloc of an unclaimed row");
         self.shards[pool as usize].dealloc(row, side);
         self.killed.push((pool, row));
-        self.claimed.remove(&(pool, row));
+        self.claimed.borrow_mut().remove(&(pool, row));
         if pool == POOL_TRI {
             self.shared.live_tris.fetch_sub(1, Ordering::Relaxed);
         }
@@ -888,16 +1083,26 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// snapshot's frontier (the serial debug_assert_row_in_space of
     /// the pool chokepoint; the MT view is the refreshed snapshot).
     fn debug_assert_tri_in_view(&self, t: u32) {
+        // The epoch arm: a peer's growth advanced the store past
+        // this worker's snapshot; the pocket's own id-space check
+        // (par_word) remains the authoritative bound.
         debug_assert!(
-            t == DUMMY_TRI || (t as usize) < self.snaps[POOL_TRI as usize].rows(),
+            t == DUMMY_TRI
+                || (t as usize) < self.snaps[POOL_TRI as usize].rows()
+                || self.snaps[POOL_TRI as usize].epoch
+                    != self.shared.mesh.triangles.mt.current_epoch(),
             "decoded triangle row {} outside the store view",
             t
         );
     }
 
     fn debug_assert_sub_in_view(&self, s: u32) {
+        // The tri twin's epoch arm applies here too.
         debug_assert!(
-            s == DUMMY_SUB || (s as usize) < self.snaps[POOL_SUB as usize].rows(),
+            s == DUMMY_SUB
+                || (s as usize) < self.snaps[POOL_SUB as usize].rows()
+                || self.snaps[POOL_SUB as usize].epoch
+                    != self.shared.mesh.subsegs.mt.current_epoch(),
             "decoded subseg row {} outside the store view",
             s
         );
@@ -988,9 +1193,19 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         self.set_sub_slot(s.ss, 6 + s.orient as usize, encode(o));
     }
 
-    /// C tsdissolve.
+    /// C tsdissolve. Stores the DUMMY_SUB sentinel encode, matching the
+    /// serial slots.rs twin: the merge hands rows to serial consumers
+    /// verbatim, and a raw 0 in a tri subseg slot is illegal there
+    /// (decode_subseg(0) must never happen).
     pub(crate) fn dissolve_tri_subseg(&mut self, o: Otri) {
-        self.set_tri_slot(o.tri, 6 + o.orient as usize, 0);
+        self.set_tri_slot(
+            o.tri,
+            6 + o.orient as usize,
+            encode_subseg(Osub {
+                ss: DUMMY_SUB,
+                orient: 0,
+            }),
+        );
     }
 
     /// The subseg boundary marker (C bnd_mark; the SUBSEG_MARK
@@ -1119,8 +1334,15 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         for i in 0..4 {
             self.set_sub_slot(s, 2 + i, NULL_ROW as u64);
         }
+        // The anchor slots hold the DUMMY_TRI sentinel encode, matching the
+        // serial make_subseg fill (C makesubseg: both adjoining triangles
+        // bonded to outer space); a raw 0 is illegal on the serial side.
+        let dummy_tri = encode(Otri {
+            tri: DUMMY_TRI,
+            orient: 0,
+        });
         for side in 0..2 {
-            self.set_sub_slot(s, 6 + side, 0);
+            self.set_sub_slot(s, 6 + side, dummy_tri);
         }
         Ok(Osub { ss: s, orient: 0 })
     }
@@ -1130,8 +1352,17 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     }
 
     /// The vertex kill (serial vx_dealloc: the C freevertex idiom
-    /// (type/type words) plus the pool return).
+    /// (the DEAD_VERTEX type overlay) plus the pool return). The
+    /// claim is taken first: the deleted vertex may have been only
+    /// read this item (a free vertex of the conforming pass), and
+    /// the merge hands the shard dead rows to the serial pool
+    /// verbatim - the serial output's vertex row scan skips rows by
+    /// the DEAD_VERTEX type, so the stamp is not optional.
     pub(crate) fn vx_dealloc(&mut self, v: u32) {
+        if !self.ensure_claimed(POOL_VX, v) {
+            return;
+        }
+        self.vx_set_type(v, crate::mesh::slots::DEAD_VERTEX);
         self.shard_dealloc(POOL_VX, v);
     }
 
@@ -1139,23 +1370,30 @@ impl<'w, 'a> ParCtx<'w, 'a> {
 
     pub(crate) fn flip_alloc(&mut self) -> Result<u32, MirFail> {
         self.flip_scratch.push((0, NULL_ROW));
-        Ok((self.flip_scratch.len() - 1) as u32)
+        // 1-based scratch ids: row 0 is the NULL_ROW sentinel of the
+        // prev/lastflip chains (undo_vertex's trisection test reads
+        // `prev == NULL_ROW` and the loop guard reads `lastflip !=
+        // NULL_ROW`), so a 0-based first row would collide with the
+        // sentinel and misclassify the chain head as the chain end.
+        // The serial twin's ids come from the flipstack pool, whose
+        // row 0 is the pool's null row - the same disambiguation.
+        Ok(self.flip_scratch.len() as u32)
     }
 
     pub(crate) fn flip_flipped_tri(&self, id: u32) -> u64 {
-        self.flip_scratch[id as usize].0
+        self.flip_scratch[(id - 1) as usize].0
     }
 
     pub(crate) fn set_flip_flipped_tri(&mut self, id: u32, w: u64) {
-        self.flip_scratch[id as usize].0 = w;
+        self.flip_scratch[(id - 1) as usize].0 = w;
     }
 
     pub(crate) fn flip_prev_flip(&self, id: u32) -> u32 {
-        self.flip_scratch[id as usize].1
+        self.flip_scratch[(id - 1) as usize].1
     }
 
     pub(crate) fn set_flip_prev_flip(&mut self, id: u32, prev: u32) {
-        self.flip_scratch[id as usize].1 = prev;
+        self.flip_scratch[(id - 1) as usize].1 = prev;
     }
 
     // -- the atomics / counters ----------------------------------------
@@ -1177,11 +1415,20 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     }
 
     pub(crate) fn cyclefail(&self) -> bool {
-        self.shared.cyclefail.load(Ordering::Acquire)
+        // The item-local view (the MT remap); the shared global is
+        // the serial path's flag and stays untouched.
+        self.item_cyclefail
     }
 
     pub(crate) fn set_cyclefail(&mut self) {
-        self.shared.cyclefail.store(true, Ordering::Release);
+        // MT remap (ADR 0005 section 5): the cycle bail of the serial
+        // walk is schedule-induced here - the flip loop crossed
+        // another item's in-flight cavity. The flag is item-local
+        // and raises the conflict: the abort rolls the walk back and
+        // the item retries on the committed state. The serial path
+        // keeps C's global m->phase.cyclefail verbatim.
+        self.item_cyclefail = true;
+        self.conflict.set(true);
     }
 
     /// The D9 callback site of the parallel path (D38 storage bound):
@@ -1341,6 +1588,12 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         enqorg: u32,
         enqdest: u32,
     ) -> Result<(), MirFail> {
+        // A doomed item hands nothing off: its reads may have ridden
+        // another worker's in-flight rows, so an entry born here can
+        // outlive state that is about to be rolled back.
+        if self.conflict.get() {
+            return Err(MirFail::Conflict);
+        }
         let newbad = self.shard_alloc(POOL_BADTRI)?;
         self.set_bad_tri_poor_tri(newbad, encode(enqtri));
         self.set_bad_tri_key(newbad, minedge);
@@ -1355,8 +1608,8 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// A handoff: the row leaves the item's journal and claims and
     /// becomes public (the queue's own discipline owns it).
     fn handoff(&mut self, pool: u8, row: u32) {
-        self.journal.remove(&(pool, row));
-        self.claimed.remove(&(pool, row));
+        self.journal.borrow_mut().remove(&(pool, row));
+        self.claimed.borrow_mut().remove(&(pool, row));
         let key = self.key;
         let side = self.sides(pool);
         if side.owner_of(row) == key {
@@ -1405,21 +1658,50 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     }
 
     /// C: badsubsegdealloc (triangle.c:1299-1304): the NULL org store
-    /// (the dead-row idiom) then the shard dealloc.
+    /// (the dead-row idiom) then the shard dealloc. The popped row is
+    /// public (the FIFO's handoff released it); the claim is taken
+    /// first - the same discipline as `dealloc_bad_tri_row`. A failed
+    /// claim (impossible without row aliasing) leaves the conflict
+    /// flag set and the row untouched; the item aborts and the
+    /// journal replay restores the row's words.
     pub(crate) fn dealloc_bad_subseg(&mut self, row: u32) {
+        if !self.ensure_claimed(POOL_BADSUB, row) {
+            return;
+        }
         self.set_bad_sub_seg_org(row, NULL_ROW);
         self.shard_dealloc(POOL_BADSUB, row);
     }
 
     /// Hand a newly filled badsubseg row to the FIFO (the parallel
     /// twin of the pool membership the serial traversal walks).
-    pub(crate) fn push_bad_subseg(&mut self, row: u32) {
+    ///
+    /// The enc subseg is claimed first and held for the rest of the
+    /// item: the entry's justification is this item's state, so no
+    /// other worker may pass the enc claim and split on it while
+    /// this item can still abort. (The bad-tri twin needs no such
+    /// claim: the popper claims the poor tri itself, which this
+    /// item already holds as its creator/reworker.)
+    pub(crate) fn push_bad_subseg(&mut self, row: u32) -> Result<(), MirFail> {
+        // The doomed-item guard: no entry leaves a conflicted item.
+        if self.conflict.get() {
+            return Err(MirFail::Conflict);
+        }
+        let enc_raw = self.bad_sub_seg_enc(row);
+        if enc_raw != 0 {
+            let enc = decode_subseg(enc_raw);
+            if enc.ss != DUMMY_SUB && !self.ensure_claimed(POOL_SUB, enc.ss) {
+                return Err(MirFail::Conflict);
+            }
+        }
         self.shared.subseg_fifo.push(row);
         self.handoff(POOL_BADSUB, row);
+        Ok(())
     }
 
-    // -- the badtri row words (poor_tri 0, key 1, apex 2, org 3, dest
-    //    4, next 5 - the D4 48-byte row) -------------------------------
+    // -- the badtri row words (poor_tri 0, key 1, org 2, dest 3,
+    //    apex 4, next 5 - the D4 48-byte row, the serial slots.rs
+    //    layout the drained rows and the serial enqueues already
+    //    carry) ----------------------------------------------
 
     pub(crate) fn set_bad_tri_poor_tri(&mut self, id: u32, poortri: u64) {
         self.set_word(POOL_BADTRI, id, 0, poortri);
@@ -1430,30 +1712,30 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     }
 
     pub(crate) fn set_bad_tri_apex(&mut self, id: u32, apex: u32) {
-        self.set_word(POOL_BADTRI, id, 2, apex as u64);
+        self.set_word(POOL_BADTRI, id, 4, apex as u64);
     }
 
     pub(crate) fn set_bad_tri_org(&mut self, id: u32, org: u32) {
-        self.set_word(POOL_BADTRI, id, 3, org as u64);
+        self.set_word(POOL_BADTRI, id, 2, org as u64);
     }
 
     pub(crate) fn set_bad_tri_dest(&mut self, id: u32, dest: u32) {
-        self.set_word(POOL_BADTRI, id, 4, dest as u64);
+        self.set_word(POOL_BADTRI, id, 3, dest as u64);
     }
 
     pub(crate) fn bad_tri_poor_tri(&self, id: u32) -> u64 {
         self.word(POOL_BADTRI, id, 0)
     }
     pub(crate) fn bad_tri_apex(&self, id: u32) -> u32 {
-        self.word(POOL_BADTRI, id, 2) as u32
+        self.word(POOL_BADTRI, id, 4) as u32
     }
 
     pub(crate) fn bad_tri_org(&self, id: u32) -> u32 {
-        self.word(POOL_BADTRI, id, 3) as u32
+        self.word(POOL_BADTRI, id, 2) as u32
     }
 
     pub(crate) fn bad_tri_dest(&self, id: u32) -> u32 {
-        self.word(POOL_BADTRI, id, 4) as u32
+        self.word(POOL_BADTRI, id, 3) as u32
     }
 
     /// The in-lens test (quality.rs in_lens) over the PhaseBehavior
@@ -1488,22 +1770,53 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// enforcequality (refine.rs) - dequeue, splittriangle, the
     /// cyclefail bail, the badsubseg re-enqueue arm, the dealloc arm.
     fn tri_item(&mut self, row: u32) -> Result<(), MirFail> {
-        let badotri = decode(self.bad_tri_poor_tri(row));
-        if !self.is_dead_tri(badotri.tri) && !self.ensure_claimed(POOL_TRI, badotri.tri) {
+        // The pop revalidation: the entry's row must be a filled
+        // row (a freed or never-filled row still linked would
+        // decode the null slot) and its recorded triangle must be
+        // live (a dead row can never be claimed - retrying it
+        // would livelock). Beyond that C's dequeue has no
+        // freshness check: splittriangle works from the entry's
+        // recorded vertices and locates anew, so a reworked
+        // triangle is processed, not dropped.
+        let poor_raw = self.bad_tri_poor_tri(row);
+        if poor_raw == 0 {
+            self.shared.telemetry.record_stale_drop();
+            self.dealloc_bad_tri_row(row);
+            return Ok(());
+        }
+        let badotri = decode(poor_raw);
+        if self.is_dead_tri(badotri.tri) {
+            // Killed by another item: this entry is moot. (Checked
+            // BEFORE the claim: a DEAD-stamped row can never be
+            // claimed, so claiming first would conflict forever.)
+            self.shared.telemetry.record_stale_drop();
+            self.dealloc_bad_tri_row(row);
+            return Ok(());
+        }
+        if !self.ensure_claimed(POOL_TRI, badotri.tri) {
             return Err(MirFail::Conflict);
         }
+        // NO payload revalidation here: C's dequeue has none
+        // (triangle.c:7570's splittriangle reads the entry's
+        // recorded vertices as the circumcenter and locates the
+        // insertion point anew from the recorded poortri - a
+        // reworked triangle behind the put-back arm is processed
+        // the same way). Matching org/dest/apex would drop work C
+        // does; the dead and null guards above cover the rows the
+        // claim machinery cannot take (a dead row can never be
+        // claimed, so retrying it would livelock).
         let cfg = self.cfg.clone_snap();
         self.split_triangle(&cfg, row)?;
         // A conflict detected inside the mirror (a loop-head check or
         // the driver backstop): the item unwinds whole - the post-step
         // must not run on the half-journaled state.
-        if self.conflict {
+        if self.conflict.get() {
             return Err(MirFail::Conflict);
         }
-        if self.shared.cyclefail.load(Ordering::Acquire) {
-            return Err(MirFail::Hard(Error::SegmentRecovery(
-                crate::error::SegmentRecoveryKind::Cycle,
-            )));
+        if self.item_cyclefail {
+            // The MT remap of the serial loop-level cycle bail
+            // (triangle.c:7583): item-local, unwound as a conflict.
+            return Err(MirFail::Conflict);
         }
         // C: the queue logic of the loop tail (triangle.c:7577-7586).
         if self.badsubsegs_live() > 0 {
@@ -1520,20 +1833,56 @@ impl<'w, 'a> ParCtx<'w, 'a> {
     /// mirrors.rs; triflaws is always true on this path - the pre-phase
     /// serial split ran at phase open).
     fn sub_item(&mut self, row: u32) -> Result<(), MirFail> {
-        let cfg = self.cfg.clone_snap();
-        self.split_encroached_item(&cfg, true, row)?;
-        if self.conflict {
+        // The FIFO pop revalidation (C's dequeue discipline,
+        // triangle.c:7211-7214, hoisted to the driver so the row
+        // recycles on the stale arm - the mirror's own guard skips
+        // the split but cannot free the public row). The subseg is
+        // claimed before the payload check: a kill needs the claim,
+        // so a successful claim pins the subseg alive for the check
+        // and the whole item (the mirror's guard cannot go stale
+        // mid-flight, so no orphaned live row).
+        let enc_raw = self.bad_sub_seg_enc(row);
+        if enc_raw == 0 {
+            self.shared.telemetry.record_stale_drop();
+            self.dealloc_bad_subseg(row);
+            return Ok(());
+        }
+        let currentenc = decode_subseg(enc_raw);
+        if self.is_dead_subseg(currentenc.ss) {
+            // The subseg was split by another item (the duplicate
+            // entries C's own comment at 7211 anticipates).
+            self.shared.telemetry.record_stale_drop();
+            self.dealloc_bad_subseg(row);
+            return Ok(());
+        }
+        if !self.ensure_claimed(POOL_SUB, currentenc.ss) {
             return Err(MirFail::Conflict);
         }
-        if self.shared.cyclefail.load(Ordering::Acquire) {
-            return Err(MirFail::Hard(Error::SegmentRecovery(
-                crate::error::SegmentRecoveryKind::Cycle,
-            )));
+        if self.bad_sub_seg_org(row) == NULL_ROW
+            || self.subseg_org(currentenc) != self.bad_sub_seg_org(row)
+            || self.subseg_dest(currentenc) != self.bad_sub_seg_dest(row)
+        {
+            self.release_claims();
+            self.shared.telemetry.record_stale_drop();
+            self.dealloc_bad_subseg(row);
+            return Ok(());
+        }
+        let cfg = self.cfg.clone_snap();
+        self.split_encroached_item(&cfg, true, row)?;
+        if self.conflict.get() {
+            return Err(MirFail::Conflict);
+        }
+        if self.item_cyclefail {
+            // The MT remap of the serial post-insert cycle bail
+            // (triangle.c:7348): item-local, unwound as a conflict.
+            return Err(MirFail::Conflict);
         }
         Ok(())
     }
 
-    fn drive_item(&mut self, item: WorkItem) {
+    /// Returns true when the item unwound as a conflict (the
+    /// scheduler's backoff signal).
+    fn drive_item(&mut self, item: WorkItem) -> bool {
         self.begin_item();
         let r = match item {
             WorkItem::Tri(row) => self.tri_item(row),
@@ -1548,6 +1897,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                     WorkItem::Tri(row) => self.enqueue_claim(row),
                     WorkItem::Sub(row) => self.shared.subseg_fifo.push(row),
                 }
+                return true;
             }
             Err(MirFail::Oom(_)) => {
                 self.shared.set_error(Error::OutOfMemory);
@@ -1556,6 +1906,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 self.shared.set_error(e);
             }
         }
+        false
     }
 }
 
@@ -1565,8 +1916,66 @@ impl<'w, 'a> ParCtx<'w, 'a> {
 // order), the writebacks.
 // ----------------------------------------------------------------------
 
+/// The consecutive-conflict count that arms the pessimistic
+/// single-flight gate: past this many retries the optimistic discipline
+/// is losing (the mesh's hot stars are contended), so the next item
+/// runs alone.
+const SOLO_THRESHOLD: u32 = 3;
+
+/// The post-conflict backoff (the liveness side of ADR 0005
+/// section 5's optimistic concurrency): consecutive conflicts back
+/// off exponentially - yields first, short sleeps beyond the third -
+/// so two workers fighting over one star on a small mesh do not
+/// abort each other in lock-step forever (the conflict-rarity
+/// assumption the ADR states holds at mesh scale, not at unit
+/// scale). The backing-off worker holds no claims (the abort
+/// released them), so the winner completes its item; the sleeper
+/// retries against the committed state. Schedule-only, std-only.
+fn conflict_backoff(consecutive: u32) {
+    for _ in 0..(1u32 << consecutive.min(6)) {
+        std::thread::yield_now();
+    }
+    if consecutive > 3 {
+        let shift = (consecutive - 3).min(5);
+        std::thread::sleep(std::time::Duration::from_micros(50u64 << shift));
+    }
+}
+
 fn worker_main(shared: &ParShared, worker_id: u32, cfg: PhaseBehavior) {
+    // The panic firewall: a panicking worker dies mid-item with its
+    // claims still held, and the survivors livelock against the
+    // orphaned rows forever (every retry conflicts with a dead
+    // owner). Catching the unwind converts the panic into the
+    // phase's hard-error slot: the peers drain and exit at their
+    // next loop-head check, and the phase returns the error instead
+    // of hanging.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        worker_main_inner(shared, worker_id, cfg)
+    }));
+    if let Err(panic) = result {
+        let msg = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic".to_string());
+        shared.set_error(crate::error::Error::Internal(format!(
+            "parallel worker {} panicked: {}",
+            worker_id, msg
+        )));
+    }
+}
+
+fn worker_main_inner(shared: &ParShared, worker_id: u32, cfg: PhaseBehavior) {
     let mut ctx = ParCtx::new(shared, worker_id, cfg);
+    // Two counters: the backoff pacer (reset by every landed item -
+    // backoff tracks the CURRENT collision streak) and the arm
+    // counter (monotone for the whole phase). Arming on consecutive
+    // conflicts alone never fires inside a real storm: a hot
+    // worst-bucket locality interleaves aborts with the occasional
+    // landed item, resetting the streak forever while the storm
+    // burns wall time (grid_l/q20 at T=2, the measured case).
+    let mut conflicts: u32 = 0;
+    let mut conflicts_total: u32 = 0;
     loop {
         if shared.has_error()
             || shared.cyclefail.load(Ordering::Acquire)
@@ -1576,12 +1985,32 @@ fn worker_main(shared: &ParShared, worker_id: u32, cfg: PhaseBehavior) {
         }
         // The subseg FIFO is prioritized (C drains encroached subsegs
         // before quality work; the FIFO's rows cannot conflict).
+        // The row is popped before the gate: the pop owns it, so no
+        // other worker can take it while the gate is awaited.
         if let Some(row) = shared.subseg_fifo.pop() {
-            ctx.drive_item(WorkItem::Sub(row));
+            shared.item_begin(ctx.key, conflicts_total >= SOLO_THRESHOLD);
+            let conflicted = ctx.drive_item(WorkItem::Sub(row));
+            shared.item_end(ctx.key);
+            if conflicted {
+                conflicts += 1;
+                conflicts_total += 1;
+                conflict_backoff(conflicts);
+            } else {
+                conflicts = 0;
+            }
             continue;
         }
         if let Some(row) = ctx.pop_claim() {
-            ctx.drive_item(WorkItem::Tri(row));
+            shared.item_begin(ctx.key, conflicts_total >= SOLO_THRESHOLD);
+            let conflicted = ctx.drive_item(WorkItem::Tri(row));
+            shared.item_end(ctx.key);
+            if conflicted {
+                conflicts += 1;
+                conflicts_total += 1;
+                conflict_backoff(conflicts);
+            } else {
+                conflicts = 0;
+            }
             continue;
         }
         // Both queues drained: exit only when alone between the mark
@@ -1652,6 +2081,16 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
 
     // ---- the phase open: five stores, five sidecars, the serial
     //      dead chains stamped ----
+    // The serial dead chains are walked BEFORE the stores open (the
+    // D35 mode rule: the walk uses the serial word accessors, which
+    // are in force only while the store is dormant; the sidecar
+    // stamps land after the opens, from the collected ids).
+    let tri_dead = m.triangles.mt_serial_dead_rows();
+    let sub_dead = m.subsegs.mt_serial_dead_rows();
+    let vx_dead = m.vertices.mt_serial_dead_rows();
+    let badtri_dead = m.badtriangles.mt_serial_dead_rows();
+    let badsub_dead = m.badsubsegs.mt_serial_dead_rows();
+
     let tri_snap = m.triangles.mt_open();
     let sub_snap = m.subsegs.mt_open();
     let vx_snap = m.vertices.mt_open();
@@ -1672,19 +2111,19 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
     ] {
         side.cover(rows);
     }
-    for &row in &m.triangles.mt_serial_dead_rows() {
+    for &row in &tri_dead {
         tri_side.mark_serial_dead(row);
     }
-    for &row in &m.subsegs.mt_serial_dead_rows() {
+    for &row in &sub_dead {
         sub_side.mark_serial_dead(row);
     }
-    for &row in &m.vertices.mt_serial_dead_rows() {
+    for &row in &vx_dead {
         vx_side.mark_serial_dead(row);
     }
-    for &row in &m.badtriangles.mt_serial_dead_rows() {
+    for &row in &badtri_dead {
         badtri_side.mark_serial_dead(row);
     }
-    for &row in &m.badsubsegs.mt_serial_dead_rows() {
+    for &row in &badsub_dead {
         badsub_side.mark_serial_dead(row);
     }
 
@@ -1692,6 +2131,14 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
     let threads = b.threads.max(1);
     let steiner = m.steinerleft;
     let hull_base = m.sizes.hullsize;
+    // The walk bounds' base (the serial twin reads
+    // m.triangles.live_count() at every use; the MT phase cannot -
+    // the serial pool's live count only reconciles at the merge - so
+    // the shared counter starts at the mesh's open-time live count
+    // and the workers' alloc/kill deltas ride on top). Starting at
+    // zero collapses every locate/flip bound to ~0 steps and each
+    // walk reads as a cycle.
+    let live_base = m.triangles.live_count() as i64;
     let user_box: Option<Box<dyn crate::options::Unsuitable + Send + Sync>> =
         b.user_func.as_ref().map(|slot| {
             let noop: Box<dyn crate::options::Unsuitable + Send + Sync> = Box::new(NoopUnsuitable);
@@ -1716,9 +2163,11 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
             circletopcount: 0,
         }),
         hull_acc: AtomicI64::new(0),
-        live_tris: AtomicI64::new(0),
+        live_tris: AtomicI64::new(live_base),
         active: AtomicUsize::new(0),
         shard_outs: Mutex::new(Vec::new()),
+        gate: Mutex::new(PessGate::default()),
+        gate_cv: std::sync::Condvar::new(),
     };
 
     // ---- the drain's enqueues (the stores are open; the rows'
@@ -1773,12 +2222,16 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
 
     // ---- the phase close: the five stores return to the serial
     //      rule BEFORE the merge (mt_merge's dormant debug guard) ----
+    // The merge frontier is each store's FINAL published row count -
+    // the phase's reserves grew the stores past the open-time
+    // snapshots, so the counts are read fresh here (single-threaded
+    // again, the stores still open).
     let published = [
-        tri_snap.rows(),
-        sub_snap.rows(),
-        vx_snap.rows(),
-        badtri_snap.rows(),
-        badsub_snap.rows(),
+        m.triangles.mt.refresh().rows(),
+        m.subsegs.mt.refresh().rows(),
+        m.vertices.mt.refresh().rows(),
+        m.badtriangles.mt_store().refresh().rows(),
+        m.badsubsegs.mt_store().refresh().rows(),
     ];
     m.triangles.mt_close(published[0]);
     m.subsegs.mt_close(published[1]);
@@ -1793,6 +2246,30 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
         for out in outs.iter() {
             dead.extend(out.deads[pool].iter().copied());
             delta += out.deltas[pool];
+        }
+        // The merge is the phase's dealloc: every row it hands the
+        // serial pool carries the pool's serial dead-word idiom
+        // (slots.rs killtri / killsubseg / the vx DEAD_VERTEX
+        // overlay, queues.rs badsubsegdealloc's NULL org). The rows
+        // killed through the mirrors were already stamped at their
+        // kill sites; the stamps are idempotent, and the
+        // never-allocated tail of the reserved fresh blocks is only
+        // zero-filled - the serial consumers read the idioms: the
+        // vertex output scan skips DEAD_VERTEX rows, the badsubseg
+        // traversal skips NULL-org rows, and the tri/subseg dead
+        // words keep the walk-off discipline.
+        for &row in &dead {
+            match pool {
+                0 => m.kill_tri(row),
+                1 => m.kill_subseg(row),
+                2 => {
+                    m.vx_set_type(row, crate::mesh::slots::DEAD_VERTEX);
+                }
+                4 => {
+                    m.set_bad_sub_seg_org(row, NULL_ROW);
+                }
+                _ => {}
+            }
         }
         match pool {
             0 => merge_shards(&mut m.triangles, &dead, delta, published[pool]),
@@ -1828,5 +2305,167 @@ pub(crate) fn enforce_quality_mt(m: &mut Mesh, b: &Behavior) -> Result<(), Error
     match error_out {
         Some(e) => Err(e),
         None => Ok(()),
+    }
+}
+
+// ----------------------------------------------------------------------
+// The single-worker test hook: routes a T=1 run through this engine
+// so the unit tests can pin the machinery structurally identical to
+// the serial path with zero contention. Compiled out of every
+// non-test build (the shipped dispatch carries only the threads
+// check; TRIANGLE_THREADS stays the only threading knob).
+// ----------------------------------------------------------------------
+#[cfg(test)]
+static TEST_FORCE_MT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The api dispatch's test arm: false in every non-test build.
+#[cfg(test)]
+pub(crate) fn test_force_mt() -> bool {
+    TEST_FORCE_MT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(not(test))]
+pub(crate) fn test_force_mt() -> bool {
+    false
+}
+
+// ----------------------------------------------------------------------
+// The engine tests (issue #90): the MT structural comparison over the
+// api facade (T=1 serial verbatim vs the same binary at T=2..4) and
+// the abort/re-enqueue discipline pins. By construction, never via
+// the C oracle.
+// ----------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use crate::options::Options;
+
+    /// The 10x1 rectangle PSLG: four boundary segments, no holes. The
+    /// quality run over it needs circumcenter Steiner points (the
+    /// skinny corner triangles), so the refinement path with its
+    /// claim queues is the one under test.
+    fn pslg_input() -> crate::MeshInput {
+        let src = b"4 2 0 0\n1 0.0 0.0\n2 10.0 0.0\n3 10.0 1.0\n4 0.0 1.0\n4 0\n1 1 2\n2 2 3\n3 3 4\n4 4 1\n0\n";
+        let mut input = crate::MeshInput::default();
+        let mut firstnode = -1;
+        crate::api::read_poly_from(&mut std::io::Cursor::new(src), &mut input, &mut firstnode)
+            .expect("read_poly_from");
+        input
+    }
+
+    fn run(input: &crate::MeshInput, threads: usize) -> crate::Mesh {
+        let mut o = Options::new();
+        o.quality()
+            .min_angle(30.0)
+            .steiner_limit(40)
+            .threads(threads);
+        crate::api::triangulate(o, input).expect("triangulate must succeed")
+    }
+
+    /// The structure the MT path must reproduce: vertex count, live
+    /// triangle count, hull size, the sorted vertex coordinates and
+    /// the sorted corner multiset (the ADR 0005 parallel-invariant
+    /// families' exactness discipline, at unit scale).
+    type Structure = (usize, usize, usize, Vec<(f64, f64)>, Vec<[i32; 3]>);
+
+    fn structure(mesh: &crate::Mesh) -> Structure {
+        let s = mesh.statistics();
+        let out = mesh.output(false, false).expect("output");
+        let mut pts: Vec<(f64, f64)> = out.points.iter().map(|p| (p.x, p.y)).collect();
+        pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let mut tris: Vec<[i32; 3]> = out
+            .elements
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|c| [c[0], c[1], c[2]])
+            .collect();
+        tris.sort();
+        (s.vertices, s.triangles, s.hullsize, pts, tris)
+    }
+
+    #[test]
+    fn mt_refine_t2_structure_within_the_adr_band() {
+        let input = pslg_input();
+        let serial = run(&input, 1);
+        let want = structure(&serial);
+        assert_eq!(serial.check_mesh(), 0, "the serial reference must be clean");
+        assert_eq!(
+            serial.check_delaunay(),
+            0,
+            "the serial reference must be delaunay"
+        );
+        for t in 2..=4usize {
+            let par = run(&input, t);
+            let got = structure(&par);
+            // The ADR 0005 band discipline (section 3's
+            // schedule-tolerant refinement) at unit scale: the counts
+            // sit inside the provisional +/-5% band (minimum width 1:
+            // one extra Steiner on a small mesh is a legal schedule
+            // effect - C's refinement is queue-order dependent, and
+            // the claim substrate's within-bucket order plus the
+            // derived worker streams (D36/D37) legitimately select a
+            // different, valid Steiner layout), the PSLG corners are
+            // present, and the connectivity is validity-checked only.
+            // The exactness pin lives on the single-worker test below
+            // and on the parallel-invariant families of the
+            // structural-validation gate.
+            let vband = 1.max((want.0 as f64 * 0.05).ceil() as usize);
+            let tband = 1.max((want.1 as f64 * 0.05).ceil() as usize);
+            let hband = 1.max((want.2 as f64 * 0.05).ceil() as usize);
+            assert!(
+                got.0.abs_diff(want.0) <= vband,
+                "T={t} vertex count {} outside the ADR band {}+/-{}",
+                got.0,
+                want.0,
+                vband
+            );
+            assert!(
+                got.1.abs_diff(want.1) <= tband,
+                "T={t} triangle count {} outside the ADR band {}+/-{}",
+                got.1,
+                want.1,
+                tband
+            );
+            assert!(
+                got.2.abs_diff(want.2) <= hband,
+                "T={t} hull {} outside the ADR band {}+/-{}",
+                got.2,
+                want.2,
+                hband
+            );
+            for corner in [(0.0, 0.0), (10.0, 0.0), (10.0, 1.0), (0.0, 1.0)] {
+                assert!(got.3.contains(&corner), "T={t} lost a PSLG corner");
+            }
+            assert_eq!(par.check_mesh(), 0, "T={t} mesh check failed");
+            assert_eq!(par.check_delaunay(), 0, "T={t} delaunay check failed");
+        }
+    }
+
+    /// The single-worker MT path (the machinery with zero
+    /// contention): it must reproduce the serial structure EXACTLY -
+    /// a divergence here is a pure logic bug in the engine, never a
+    /// schedule effect. The force hook compiles out of every
+    /// non-test build.
+    #[test]
+    fn mt_single_worker_matches_serial_structure() {
+        let input = pslg_input();
+        let serial = run(&input, 1);
+        let want = structure(&serial);
+        assert_eq!(serial.check_mesh(), 0);
+        assert_eq!(serial.check_delaunay(), 0);
+        super::TEST_FORCE_MT.store(true, std::sync::atomic::Ordering::Relaxed);
+        let par = run(&input, 1);
+        super::TEST_FORCE_MT.store(false, std::sync::atomic::Ordering::Relaxed);
+        let got = structure(&par);
+        assert_eq!(got.0, want.0, "single-worker vertex count diverged");
+        assert_eq!(got.1, want.1, "single-worker triangle count diverged");
+        assert_eq!(got.2, want.2, "single-worker hull diverged");
+        assert_eq!(got.3, want.3, "single-worker vertex set diverged");
+        assert_eq!(par.check_mesh(), 0, "single-worker mesh check failed");
+        assert_eq!(
+            par.check_delaunay(),
+            0,
+            "single-worker delaunay check failed"
+        );
     }
 }

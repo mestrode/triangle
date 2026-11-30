@@ -22,7 +22,7 @@ use crate::mesh::handles::{
 use crate::mesh::slots::{FREE_VERTEX, SEGMENT_VERTEX};
 use crate::options::VertexSample;
 
-use super::engine::{MirFail, ParCtx, PhaseBehavior};
+use super::engine::{MirFail, ParCtx, PhaseBehavior, POOL_TRI, POOL_VX};
 
 /// C: TRIPERBLOCK (triangle_config.h:120), the locate sampling
 /// schedule's block size (the serial locate.rs twin).
@@ -240,6 +240,13 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             intersect = LocateResult::OnEdge;
         }
 
+        // The locate guard: a conflict raised inside the walk means
+        // the located state is null-word garbage; no decision after
+        // it may run (not even the on-edge/segment arms).
+        if self.conflict.get() {
+            return Err(MirFail::Conflict);
+        }
+
         if intersect == LocateResult::OnVertex {
             // There's already a vertex there.  Return in 'searchtri' a triangle
             //   whose origin is the existing vertex.
@@ -268,7 +275,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                             self.set_bad_sub_seg_enc(encroached, encode_subseg(brokensubseg));
                             self.set_bad_sub_seg_org(encroached, self.subseg_org(brokensubseg));
                             self.set_bad_sub_seg_dest(encroached, self.subseg_dest(brokensubseg));
-                            self.push_bad_subseg(encroached);
+                            self.push_bad_subseg(encroached)?;
                         }
                     }
                     // Return a handle whose primary edge contains the vertex,
@@ -329,7 +336,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             }
 
             for i in 0..self.shared.mesh.input.eextras {
-                if self.conflict {
+                if self.conflict.get() {
                     return Err(MirFail::Conflict);
                 }
                 // Set the element attributes of a new triangle.
@@ -351,7 +358,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 self.set_apex(newtopright, newvertex);
                 self.set_org(topright, newvertex);
                 for i in 0..self.shared.mesh.input.eextras {
-                    if self.conflict {
+                    if self.conflict.get() {
                         return Err(MirFail::Conflict);
                     }
                     // Set the element attributes of another new triangle.
@@ -468,7 +475,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             self.set_apex(newbotright, newvertex);
             self.set_apex(horiz, newvertex);
             for i in 0..self.shared.mesh.input.eextras {
-                if self.conflict {
+                if self.conflict.get() {
                     return Err(MirFail::Conflict);
                 }
                 // Set the element attributes of the new triangles.
@@ -536,7 +543,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         //   The vertex is in the mesh either way; the caller is told to stop.
         let mut circles: i64 = 0;
         loop {
-            if self.conflict {
+            if self.conflict.get() {
                 return Err(MirFail::Conflict);
             }
             circles += 1;
@@ -685,7 +692,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                         self.set_dest(top, farvertex);
                         self.set_apex(top, leftvertex);
                         for i in 0..self.shared.mesh.input.eextras {
-                            if self.conflict {
+                            if self.conflict.get() {
                                 return Err(MirFail::Conflict);
                             }
                             // Take the average of the two triangles' attributes.
@@ -787,7 +794,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         let mut testtri = besttri;
         let mut bestnumber: i32 = 1;
         for i in 2..=edgecount - 2 {
-            if self.conflict {
+            if self.conflict.get() {
                 return Err(MirFail::Conflict);
             }
             self.onext_self(&mut testtri);
@@ -866,7 +873,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         let mut countingtri = self.onext(*deltri);
         let mut edgecount: i32 = 1;
         while *deltri != countingtri {
-            if self.conflict {
+            if self.conflict.get() {
                 return Err(MirFail::Conflict);
             }
             // C SELF_CHECK (compiled out of the oracle): the boundary-walk
@@ -1052,6 +1059,13 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         let mut fdest = self.dest(*searchtri);
         let mut fapex = self.apex(*searchtri);
         loop {
+            // The claim-on-read guard: a foreign claim on the walk's
+            // rows parks this walk on null words (the flag is raised
+            // by the failed read); bailing here unwinds the item
+            // instead of spinning on the same mis-step forever.
+            if self.conflict.get() {
+                return LocateResult::Outside;
+            }
             // Check whether the apex is the point we seek.
             if self.vx_x(fapex) == searchpoint.0 && self.vx_y(fapex) == searchpoint.1 {
                 searchtri.lprev_self();
@@ -1302,13 +1316,31 @@ impl<'w, 'a> ParCtx<'w, 'a> {
 
         let eorg = self.subseg_org(testsubseg);
         let edest = self.subseg_dest(testsubseg);
+        // The read guard: this check's verdict creates durable work
+        // (a FIFO entry that outlives the item), so every row the
+        // verdict reads must be pinned for the item's duration. A
+        // claim failure here means another worker's in-flight item
+        // owns the row: its state is transient and the entry would be
+        // justified by state that can still vanish - abort instead
+        // of deciding on it. (The org/dest vertex rows are stable
+        // once created; the bonded triangle and its apex are the
+        // live contamination vectors.)
+        if !self.ensure_claimed(POOL_VX, eorg) || !self.ensure_claimed(POOL_VX, edest) {
+            return Err(MirFail::Conflict);
+        }
         // Check one neighbor of the subsegment.
         let neighbortri = self.subseg_tri(testsubseg);
         // Does the neighbor exist, or is this a boundary edge?
         if neighbortri.tri != DUMMY_TRI {
+            if !self.ensure_claimed(POOL_TRI, neighbortri.tri) {
+                return Err(MirFail::Conflict);
+            }
             sides += 1;
             // Find a vertex opposite this subsegment.
             let eapex = self.apex(neighbortri);
+            if !self.ensure_claimed(POOL_VX, eapex) {
+                return Err(MirFail::Conflict);
+            }
             // Check whether the apex is in the diametral lens of the subsegment
             //   (the diametral circle if `conformdel' is set).
             if self.in_lens_par(
@@ -1325,10 +1357,16 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         let neighbortri = self.subseg_tri(testsym);
         // Does the neighbor exist, or is this a boundary edge?
         if neighbortri.tri != DUMMY_TRI {
+            if !self.ensure_claimed(POOL_TRI, neighbortri.tri) {
+                return Err(MirFail::Conflict);
+            }
             sides += 1;
             // Find the other vertex opposite this subsegment.
             let eapex = self.apex(neighbortri);
-            // Check whether the apex is in the diametral lens of the subsegment
+            if !self.ensure_claimed(POOL_VX, eapex) {
+                return Err(MirFail::Conflict);
+            }
+            // Check whether the apex is in the diametrical lens of the subsegment
             //   (or the diametral circle, if `conformdel' is set).
             if self.in_lens_par(
                 b,
@@ -1348,11 +1386,12 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 self.set_bad_sub_seg_enc(encroachedseg, encode_subseg(testsubseg));
                 self.set_bad_sub_seg_org(encroachedseg, eorg);
                 self.set_bad_sub_seg_dest(encroachedseg, edest);
-                self.push_bad_subseg(encroachedseg);
+                self.push_bad_subseg(encroachedseg)?;
             } else {
                 self.set_bad_sub_seg_enc(encroachedseg, encode_subseg(testsym));
                 self.set_bad_sub_seg_org(encroachedseg, edest);
                 self.set_bad_sub_seg_dest(encroachedseg, eorg);
+                self.push_bad_subseg(encroachedseg)?;
             }
         }
 
@@ -1532,7 +1571,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                     // No common segment.  Find a subsegment that contains
                     //   `torg'.
                     loop {
-                        if self.conflict {
+                        if self.conflict.get() {
                             return Err(MirFail::Conflict);
                         }
                         self.oprev_self(&mut tri1);
@@ -1546,7 +1585,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                     let dest1 = self.segment_dest(testsub);
                     // Find a subsegment that contains `tdest'.
                     loop {
-                        if self.conflict {
+                        if self.conflict.get() {
                             return Err(MirFail::Conflict);
                         }
                         self.dnext_self(&mut tri2);
@@ -1850,7 +1889,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                             * (self.vx_y(edest) - self.vx_y(eapex))
                         < 0.0
                 {
-                    if self.conflict {
+                    if self.conflict.get() {
                         return Err(MirFail::Conflict);
                     }
                     self.delete_vertex(b, &mut testtri)?;
@@ -1888,7 +1927,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                                 * (self.vx_y(edest) - self.vx_y(eapex))
                             < 0.0
                     {
-                        if self.conflict {
+                        if self.conflict.get() {
                             return Err(MirFail::Conflict);
                         }
                         self.delete_vertex(b, &mut testtri)?;
@@ -1913,13 +1952,13 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 // subsegment lengths (triangle.c:7291-7292).
                 let mut nearestpoweroftwo = 1.0;
                 while segmentlength > 3.0 * nearestpoweroftwo {
-                    if self.conflict {
+                    if self.conflict.get() {
                         return Err(MirFail::Conflict);
                     }
                     nearestpoweroftwo *= 2.0;
                 }
                 while segmentlength < 1.5 * nearestpoweroftwo {
-                    if self.conflict {
+                    if self.conflict.get() {
                         return Err(MirFail::Conflict);
                     }
                     nearestpoweroftwo *= 0.5;
@@ -1941,7 +1980,7 @@ impl<'w, 'a> ParCtx<'w, 'a> {
             // Interpolate its coordinate and attributes
             // (triangle.c:7313).
             for i in 0..(2 + self.shared.mesh.input.nextras) as usize {
-                if self.conflict {
+                if self.conflict.get() {
                     return Err(MirFail::Conflict);
                 }
                 self.vx_set_real(
@@ -2015,9 +2054,11 @@ impl<'w, 'a> ParCtx<'w, 'a> {
                 false,
             )?;
             if self.cyclefail() {
-                return Err(MirFail::Hard(Error::SegmentRecovery(
-                    SegmentRecoveryKind::Cycle,
-                )));
+                // MT remap of triangle.c:7348's cycle bail: the
+                // flag is item-local and unwinds as a conflict
+                // (the abort rolls the walk back; the item retries
+                // on the committed state).
+                return Err(MirFail::Conflict);
             }
             if (success != InsertVertexResult::SuccessfulVertex)
                 && (success != InsertVertexResult::EncroachingVertex)

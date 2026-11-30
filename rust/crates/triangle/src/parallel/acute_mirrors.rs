@@ -3129,6 +3129,11 @@ impl<'w, 'a> ParCtx<'w, 'a> {
         // until we reach the third point of the beginning triangle
         // C: do{ ... }while( !( ... ) ); (acute.c:2091-2110)
         loop {
+            // The claim-on-read guard (see mirrors.rs precise_locate):
+            // bail instead of walking on dirty state.
+            if self.conflict.get() {
+                return 0;
+            }
             // find the neighbor's third point where it is incident to given edge
             if self.get_neighbors_vertex(
                 tempotri,

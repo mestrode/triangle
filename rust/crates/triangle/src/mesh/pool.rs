@@ -911,7 +911,20 @@ pub(crate) mod mt_store {
         /// lock, so this read is properly synchronized - the pocket's
         /// only &self read of the view.
         pub(crate) fn refresh(&self) -> MtViewSnapshot {
-            let _guard = self.grow.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = self.lock_growth();
+            self.refresh_under(&guard)
+        }
+
+        /// The under-lock twin of `refresh` (the claim-queue handoffs:
+        /// the queue op holds the grow mutex and refreshes the
+        /// snapshot inside its critical section): the caller's guard
+        /// proves the mutex is held - no second acquisition (the
+        /// mutex is not reentrant; the handoff discipline rules out
+        /// the self-deadlock).
+        pub(crate) fn refresh_under(
+            &self,
+            _guard: &std::sync::MutexGuard<'_, ()>,
+        ) -> MtViewSnapshot {
             // SAFETY (D35): the grow mutex serializes every writer of
             // the view; the read below cannot interleave one.
             let view = unsafe { &*self.view.get() };
@@ -988,9 +1001,21 @@ pub(crate) mod mt_store {
         /// The parallel-path word read: the pocket's hot half. The
         /// caller passes its snapshot; the id, slot and epoch are
         /// debug-checked against the snapshot's geometry and the store's
-        /// mode. In release the only operation left is the raw load; the
-        /// release-mode race rule is the claim discipline (a row is only
-        /// touched by the worker holding its claim).
+        /// mode. In release the only operation left is the atomic load.
+        ///
+        /// The D35 atomicity rule (Miri's MT finding, issue #90): every
+        /// pocket access is a Relaxed atomic. Own rows have no
+        /// concurrent toucher at all (claims are exclusive, and the
+        /// sidecar's release/acquire is the ordering edge that makes
+        /// the words visible), so the atomicity is free there; a
+        /// foreign row's read - the claim-conflict dirty read the
+        /// mirrors perform, whose value is never used for a decision -
+        /// would otherwise be a non-atomic load racing the owner's
+        /// non-atomic store: a data race whatever the discipline around
+        /// it. Relaxed atomics cost a plain load/store on every
+        /// supported target; ordering is not weakened because none of
+        /// it ever came from the raw access (it comes from the claim
+        /// sidecar and the queue mutexes).
         #[inline]
         pub(crate) fn par_word(
             &self,
@@ -1000,24 +1025,57 @@ pub(crate) mod mt_store {
             stride: usize,
         ) -> u64 {
             debug_assert!(snapshot.epoch != 0, "par access with a dormant snapshot");
-            debug_assert!(
-                (id as usize) < snapshot.rows,
-                "par access beyond the snapshot frontier - refresh first"
-            );
             debug_assert!(slot < stride, "slot out of row");
             debug_assert!(
                 snapshot.epoch <= self.epoch.load(AtomicOrdering::Relaxed),
                 "snapshot from a future epoch"
             );
-            // SAFETY (D35): the snapshot's buffer is alive for the whole
-            // phase (retire keeps grown-out stores); the geometry was
-            // debug-checked above; value races are excluded by the claim
-            // discipline of the sidecar.
-            unsafe { *snapshot.base.add(id as usize * stride + slot) }
+            if (id as usize) < snapshot.rows
+                && snapshot.epoch == self.epoch.load(AtomicOrdering::Relaxed)
+            {
+                // Fast path: no growth since the snapshot, so its base
+                // is the current buffer.
+                // SAFETY (D35): the snapshot's buffer is alive for the
+                // whole phase (retire keeps grown-out stores); the
+                // geometry was debug-checked above; the access is
+                // atomic per the pocket's atomicity rule above.
+                unsafe {
+                    (*snapshot
+                        .base
+                        .add(id as usize * stride + slot)
+                        .cast::<AtomicU64>())
+                    .load(AtomicOrdering::Relaxed)
+                }
+            } else {
+                // Slow path: a later reserve grew the store (the base
+                // moved) or the id sits beyond the snapshot's frontier
+                // (a row another worker reserved and referenced). The
+                // CURRENT view is read under the grow mutex - the
+                // writers' lock - exactly like refresh.
+                let _g = self.lock_growth();
+                // SAFETY (D35): under the grow mutex the view cannot
+                // change; the row range is debug-checked; the access
+                // is atomic per the pocket's atomicity rule above.
+                let view = unsafe { &*self.view.get() };
+                debug_assert!(
+                    (id as usize) < view.rows,
+                    "par access beyond the store frontier (corrupt handle?)"
+                );
+                unsafe {
+                    (*view
+                        .base
+                        .add(id as usize * stride + slot)
+                        .cast::<AtomicU64>())
+                    .load(AtomicOrdering::Relaxed)
+                }
+            }
         }
 
         /// The write mirror of `par_word`: the same pocket, the same
-        /// rules, a raw store.
+        /// rules, an atomic store (the atomicity rule of `par_word`
+        /// applies to the write side for the same reason - the abort
+        /// path's null-stamps and the queue's linkage words are read
+        /// by other workers' pops and dirty reads).
         #[inline]
         pub(crate) fn par_set_word(
             &self,
@@ -1028,17 +1086,40 @@ pub(crate) mod mt_store {
             stride: usize,
         ) {
             debug_assert!(snapshot.epoch != 0, "par access with a dormant snapshot");
-            debug_assert!(
-                (id as usize) < snapshot.rows,
-                "par access beyond the snapshot frontier - refresh first"
-            );
             debug_assert!(slot < stride, "slot out of row");
             debug_assert!(
                 snapshot.epoch <= self.epoch.load(AtomicOrdering::Relaxed),
                 "snapshot from a future epoch"
             );
-            // SAFETY (D35): as par_word.
-            unsafe { *snapshot.base.add(id as usize * stride + slot) = w }
+            if (id as usize) < snapshot.rows
+                && snapshot.epoch == self.epoch.load(AtomicOrdering::Relaxed)
+            {
+                // Fast path: as par_word's fast path.
+                // SAFETY (D35): as par_word.
+                unsafe {
+                    (*snapshot
+                        .base
+                        .add(id as usize * stride + slot)
+                        .cast::<AtomicU64>())
+                    .store(w, AtomicOrdering::Relaxed)
+                }
+            } else {
+                // Slow path: as par_word's slow path, the write mirror.
+                let _g = self.lock_growth();
+                // SAFETY (D35): as par_word's slow path.
+                let view = unsafe { &*self.view.get() };
+                debug_assert!(
+                    (id as usize) < view.rows,
+                    "par access beyond the store frontier (corrupt handle?)"
+                );
+                unsafe {
+                    (*view
+                        .base
+                        .add(id as usize * stride + slot)
+                        .cast::<AtomicU64>())
+                    .store(w, AtomicOrdering::Relaxed)
+                }
+            }
         }
     }
 }
@@ -1423,15 +1504,32 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "beyond the snapshot frontier")]
-    fn mt_store_stale_snapshot_cannot_address_new_rows() {
+    fn mt_store_stale_snapshot_serves_reserved_rows() {
+        let mut p = pool(16, 4, 0, false);
+        let rows0 = p.handed_rows;
+        let stride = p.stride as usize;
+        let snap = p.mt_open();
+        let (base, snap2) = p.mt.reserve_rows(8, stride).expect("reserve");
+        // a worker's write through the refreshed snapshot ...
+        p.mt.par_set_word(base, 0, 0xBEEF, &snap2, stride);
+        // ... is what a stale (pre-growth) snapshot's read must serve
+        // too: the slow path reads the CURRENT view under the grow
+        // mutex (staleness is a freshness matter for the seqlock's
+        // refresh discipline, not an addressing error).
+        assert_eq!(p.mt.par_word(base, 0, &snap, stride), 0xBEEF);
+        p.mt_close(rows0 + 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "par access beyond the store frontier")]
+    fn mt_store_par_access_beyond_the_store_frontier_panics() {
         let mut p = pool(16, 4, 0, false);
         let stride = p.stride as usize;
         let snap = p.mt_open();
         let (base, _snap2) = p.mt.reserve_rows(8, stride).expect("reserve");
-        // a stale snapshot (the pre-growth one) must not address the
-        // reserved rows: the debug guard fires before the load.
-        let _ = p.mt.par_word(base, 0, &snap, stride);
+        // a row beyond the materialized store frontier is a corrupt
+        // handle: the debug guard fires before the load.
+        let _ = p.mt.par_word(base + 8, 0, &snap, stride);
     }
 
     #[test]

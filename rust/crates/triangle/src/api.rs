@@ -324,7 +324,7 @@ impl Mesh {
                 // check (246-248). C's CDT_ONLY compile gate around the
                 // block has no port flag; b->quality is the whole
                 // condition here.
-                if behavior.threads > 1 {
+                if behavior.threads > 1 || crate::parallel::engine::test_force_mt() {
                     crate::parallel::engine::enforce_quality_mt(&mut core, behavior)?;
                 } else {
                     crate::algorithm::refine::enforce_quality(&mut core, behavior)?;
@@ -515,7 +515,7 @@ impl Mesh {
     pub fn refine(&mut self) -> Result<(), Error> {
         Self::with_core_mut(self, |behavior, mut core| {
             if behavior.quality && core.triangles.live_count() > 0 {
-                if behavior.threads > 1 {
+                if behavior.threads > 1 || crate::parallel::engine::test_force_mt() {
                     crate::parallel::engine::enforce_quality_mt(&mut core, behavior)?;
                 } else {
                     crate::algorithm::refine::enforce_quality(&mut core, behavior)?;

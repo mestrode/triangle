@@ -318,7 +318,14 @@ impl PoolShard {
             self.fresh_end = base + self.block as u32;
         }
         let id = self.fresh_next;
-        debug_assert!(sidecar.try_claim(id, self.owner), "fresh block claim race");
+        // The claim is REAL WORK, not an assertion: hoisted out of
+        // the debug_assert (a debug_assert compiles out of release
+        // builds, and an unstamped fresh row would be born FREE -
+        // visible to peers mid-item and silently skipped by the
+        // abort's created-row retire, leaking live garbage rows
+        // into the merge).
+        let claimed = sidecar.try_claim(id, self.owner);
+        debug_assert!(claimed, "fresh block claim race");
         self.fresh_next += 1;
         self.live += 1;
         Ok(id)
@@ -427,6 +434,10 @@ pub(crate) struct Telemetry {
     pub(crate) aborted_claims: AtomicU64,
     /// Work items re-enqueued after a failed claim.
     pub(crate) re_enqueues: AtomicU64,
+    /// Queue entries dropped at pop revalidation (stale: the row
+    /// was freed or never filled, or the recorded triangle/subseg
+    /// died or moved while queued).
+    pub(crate) stale_drops: AtomicU64,
 }
 
 impl Telemetry {
@@ -436,6 +447,7 @@ impl Telemetry {
             claim_conflicts: AtomicU64::new(0),
             aborted_claims: AtomicU64::new(0),
             re_enqueues: AtomicU64::new(0),
+            stale_drops: AtomicU64::new(0),
         }
     }
 
@@ -459,6 +471,11 @@ impl Telemetry {
         self.re_enqueues.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// A queue entry was dropped as stale at pop revalidation.
+    pub(crate) fn record_stale_drop(&self) {
+        self.stale_drops.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// The report (stderr) under its gate: the TRIANGLE_MT_TELEMETRY
     /// env flag or a debug build. Returns true when it printed.
     /// (Called by the scheduler's phase tail; serves the scheduler
@@ -471,11 +488,12 @@ impl Telemetry {
             return false;
         }
         eprintln!(
-            "triangle mt telemetry [{phase}]: claims_taken={} claim_conflicts={} aborted_claims={} re_enqueues={}",
+            "triangle mt telemetry [{phase}]: claims_taken={} claim_conflicts={} aborted_claims={} re_enqueues={} stale_drops={}",
             self.claims_taken.load(Ordering::Relaxed),
             self.claim_conflicts.load(Ordering::Relaxed),
             self.aborted_claims.load(Ordering::Relaxed),
-            self.re_enqueues.load(Ordering::Relaxed)
+            self.re_enqueues.load(Ordering::Relaxed),
+            self.stale_drops.load(Ordering::Relaxed)
         );
         true
     }
@@ -1079,10 +1097,14 @@ mod tests {
         t.record_conflict();
         t.record_abort();
         t.record_re_enqueue();
+        t.record_stale_drop();
+        t.record_stale_drop();
+        t.record_stale_drop();
         assert_eq!(t.claims_taken.load(Ordering::Relaxed), 2);
         assert_eq!(t.claim_conflicts.load(Ordering::Relaxed), 1);
         assert_eq!(t.aborted_claims.load(Ordering::Relaxed), 1);
         assert_eq!(t.re_enqueues.load(Ordering::Relaxed), 1);
+        assert_eq!(t.stale_drops.load(Ordering::Relaxed), 3);
     }
 
     // ------------------------------------------------------------------
