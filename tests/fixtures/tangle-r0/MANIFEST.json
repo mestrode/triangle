@@ -1,0 +1,2065 @@
+{
+  "cases": {
+    "CircleOnBoundary": {
+      "area": "0.061874999999999999",
+      "bytes": 5906260,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 17326,
+              "sha256": "99565bc4389c0fe0f701c8df476ced3b8a37f08f6746ab0238a47cff09bc40ac"
+            },
+            "input.1.node": {
+              "bytes": 21064,
+              "sha256": "c8685ebfbf337fbeb04bf4cd38663609ee29600c4162fa985f9450ad44c5b340"
+            },
+            "input.1.poly": {
+              "bytes": 12054,
+              "sha256": "d6fce032e5144d2541b28042fd58a099457afdac49be95f3c2644d83b5599daa"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 255,
+              "sha256": "c29a464fb3794a168c880131505c81f2419dd2bbbdbb67298f11bf34812e2388"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.061874999999999999",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 20447,
+              "sha256": "e6d166391ce96c5e936a723f908a147df2c88a6dd66c4332b0e3773b34cd7e6c"
+            },
+            "input.1.node": {
+              "bytes": 24419,
+              "sha256": "6f75bf9be9d687d4b8b7f52e083df93275524c79649c96557ac77c06333d0e77"
+            },
+            "input.1.poly": {
+              "bytes": 12588,
+              "sha256": "60f554c2cee2a1059d871ff8def2213316d2aa0bb970ab09000c28cae29e473a"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 255,
+              "sha256": "fac789e0ea58b69aa4566052efef887d4fd9c05527776996849cf904486a0d1e"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 20274,
+              "sha256": "25a424c4f93123e4e5d00ce4709e26efdd987e2f2792f032e041be453256983f"
+            },
+            "input.1.ele": {
+              "bytes": 17328,
+              "sha256": "32a9bb02cf60a7cb3fd25418dec9a4520b60e9fc9a9113ddf033bb44a74127fe"
+            },
+            "input.1.neigh": {
+              "bytes": 14808,
+              "sha256": "78a208d270d3776fd58f420d01231389cda234503df37ae1f3918b746cd1cb1c"
+            },
+            "input.1.node": {
+              "bytes": 21066,
+              "sha256": "f379d3b03d377aa537f2ada0123efc1d2b7b649fbcbaac7642d5f3152404d9e0"
+            },
+            "input.1.poly": {
+              "bytes": 12056,
+              "sha256": "aeeba475930548654120e752392a47fe80f7e9bf03a1bc1548b3e2553c4daa35"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 255,
+              "sha256": "c29a464fb3794a168c880131505c81f2419dd2bbbdbb67298f11bf34812e2388"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 18323,
+              "sha256": "097113543ef1a0ef46f7271f78e735a06cdac50b8647f1e425c62f2286a6fc52"
+            },
+            "input.1.node": {
+              "bytes": 19289,
+              "sha256": "b752a3a85a1c43773b98be4df4ccffa006074f36264ddd18d8f5d8bdc1f6cbef"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 135,
+              "sha256": "073c97bb48c6c4ce9ca8f990848549446a776e29b07dc5bc1c71d2233ab8209f"
+            }
+          }
+        },
+        "pq20": {
+          "argv": [
+            "-pq20",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 717131,
+              "sha256": "5508adf42ccc0194db1775a9ce4a514735a7692d83ef0eaea15c1dd521d9dd1b"
+            },
+            "input.1.node": {
+              "bytes": 753139,
+              "sha256": "ea6d2c3d973528f4dde4e1095a4eb5433080c5893c8f3420d042c698ddf90782"
+            },
+            "input.1.poly": {
+              "bytes": 270764,
+              "sha256": "24fc7b134d52ff1cb93eb77e6bff66ea68857a8a86f216aad168ed25dac75a11"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 263,
+              "sha256": "3b17dd8915975bb739f9e900b4fd5a96743e2d3783996550b76be6255b8d0cdf"
+            }
+          }
+        },
+        "pq20U120": {
+          "argv": [
+            "-pq20U120",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 835732,
+              "sha256": "e19adc81aae9f444ff7a32ed454921fcda36aee48a394f5822a190a00ec62553"
+            },
+            "input.1.node": {
+              "bytes": 866093,
+              "sha256": "2deb08b3f986fbaf12ebb0705fc62b1a8a2634f1550a6d5dd94ba404cb68ec42"
+            },
+            "input.1.poly": {
+              "bytes": 309821,
+              "sha256": "d5febf49d99582197617cd29425c720c474973f58dfb59d980fcd5b1ce4ca876"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 264,
+              "sha256": "b742f08d62d199dba64dcda643d503df49d88f9c62cd0a563b6199030e477c9b"
+            }
+          }
+        },
+        "pq20a": {
+          "argv": [
+            "-pq20a0.061874999999999999",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 789503,
+              "sha256": "55f8208e5787713e5b88ae71657454ea730e7b5dfe3007446c5266438e2b8f47"
+            },
+            "input.1.node": {
+              "bytes": 819870,
+              "sha256": "1b56b5cd1d3a0aa7c17978a045d1af724aa81577b2662d58eb764d897aab537a"
+            },
+            "input.1.poly": {
+              "bytes": 274188,
+              "sha256": "e57bef5d913eff12e39b9571a52d22078502d113b7cafc2821772a956b65aa31"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 264,
+              "sha256": "87d15cc668e9d05d4f2cf5c6470cd5dc3c35e7d782d3dcd3e97af0630d272e06"
+            }
+          }
+        }
+      },
+      "gzipped": true,
+      "input": {
+        "node": {
+          "bytes": 16146,
+          "file": "input.node",
+          "sha256": "0b4a89eed1bc9a77e55260863b0c2587c993e853bf7965eec6c8a6d8bbd1c551"
+        },
+        "poly": {
+          "bytes": 21140,
+          "file": "input.poly",
+          "sha256": "72cf496840bfda88e64957b6bda200b3f61feb73b8d0802d4fd5910496473149"
+        }
+      },
+      "source_file": "CircleOnBoundary.poly",
+      "verts": 374
+    },
+    "bigGrid2": {
+      "area": "7.5269552132546087",
+      "bytes": 1122156,
+      "families": {
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 266743,
+              "sha256": "7bff3bdd7f5cf14fbbee722c37a3b5cc07de2468ba3370489fb5854e601d57c9"
+            },
+            "input.1.node": {
+              "bytes": 276635,
+              "sha256": "7139f5e51278ade8851d826c02ce48cb02b99256fc4167d836a6e373036b7585"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 140,
+              "sha256": "cc0651787ae2140372049fc3c0c9eb9f6cd4671cb0845e76989a6669636979a8"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 238167,
+          "file": "input.node",
+          "sha256": "b41aa88c588a0894d5f74d689471bfa2ce462f1c54963334d451f47da05108c8"
+        },
+        "poly": {
+          "bytes": 340471,
+          "file": "input.poly",
+          "sha256": "8e4c3683552bcc7ad69d12f10ca62d3aee99d4774dc446e50d60903d866bfac3"
+        }
+      },
+      "source_file": "bigGrid2.poly",
+      "verts": 5331
+    },
+    "bubbles": {
+      "area": "0.038498336318456811",
+      "bytes": 995174,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 15901,
+              "sha256": "6f518a00edfbe805b8a4810140ada8ab3628648ced9053e9eb0ea6eee6a8f3eb"
+            },
+            "input.1.node": {
+              "bytes": 37941,
+              "sha256": "5739c29842a6e5035321086dfb1103315ea2f232dc0b98b755e188ef2a012d2d"
+            },
+            "input.1.poly": {
+              "bytes": 15381,
+              "sha256": "eed5ccb1c0050f5dd34936c6b9f0ba61c9abead934fb7b75bb12318a5b8a4df1"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 254,
+              "sha256": "f71531f6d0b5b1ec9b265c205089484f7f29d2b56ecfc8c61d76eaa33ddd817c"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.038498336318456811",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 17772,
+              "sha256": "2415dc865b4868ce2370d5564b1b217800f4c90d2671b976c17ba8330f1e4b0a"
+            },
+            "input.1.node": {
+              "bytes": 39874,
+              "sha256": "ec88fa82c610749cfe7da80d3809a26b64d10e0f97f33dbbef9492f792ffee09"
+            },
+            "input.1.poly": {
+              "bytes": 15618,
+              "sha256": "93922d822524c17af6890a406d4672c5adfbc37b90b4b72a539badfb67fbf7de"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 255,
+              "sha256": "cc16fe3bed60c72d98d4901d1f293dd7055d122559c22b203dcac0f2fe8f667d"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 22235,
+              "sha256": "38d683d3017dbd149d661f902677f33ecc452ce4dff4a0769d20d2ec36d699f6"
+            },
+            "input.1.ele": {
+              "bytes": 15903,
+              "sha256": "885df0916c6f8d0dd45cb3de5422feb06d3e5769225a34fb0854f69659574c71"
+            },
+            "input.1.neigh": {
+              "bytes": 13316,
+              "sha256": "e6162f8b911da2eede2a383f7a520118dab49ec1ff0dc2b03953cea78eecd111"
+            },
+            "input.1.node": {
+              "bytes": 37943,
+              "sha256": "35b633c50fbd340b2d7ae454249a1d058dfc17cceac88b421266f33ae36d57e2"
+            },
+            "input.1.poly": {
+              "bytes": 15383,
+              "sha256": "742aa5c155467f39c368e082a8a257800f72d9d4a1a181fb558ee80cbcc6b254"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 254,
+              "sha256": "f71531f6d0b5b1ec9b265c205089484f7f29d2b56ecfc8c61d76eaa33ddd817c"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 26949,
+              "sha256": "cb171d394a4ddf672b3cae716aea6749d5de00552640b347108a6ab9518adabf"
+            },
+            "input.1.node": {
+              "bytes": 37317,
+              "sha256": "30343ad0f4157e80a13614eb1692479525e76793dc2138a50647c51bcf76f554"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 137,
+              "sha256": "7d257edf4d45a1a78949ee66ecd08865403200ea39b436ae23771481a4c53a1b"
+            }
+          }
+        },
+        "pq20": {
+          "argv": [
+            "-pq20",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 64455,
+              "sha256": "40f24c6e3179b3b4122f32b6b0bdab1e7fabc07e1793dd8f6d16b0d240c9a9c6"
+            },
+            "input.1.node": {
+              "bytes": 95727,
+              "sha256": "e137ab3fd010fd46aeac2e47db241af68995acfff25f86a788b41d77cc7d9273"
+            },
+            "input.1.poly": {
+              "bytes": 31315,
+              "sha256": "800c643070359e253b54b646aa896170890977064ad711fad49b1169967c2724"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "72f6c2082f689a67cbc238f6b33f9435b83352eafc64ab880a830fa779162288"
+            }
+          }
+        },
+        "pq20U120": {
+          "argv": [
+            "-pq20U120",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 71284,
+              "sha256": "70a25722ee0a504b3173a247d6c9c529058e8a2c726d47029035f6f727999f9a"
+            },
+            "input.1.node": {
+              "bytes": 103934,
+              "sha256": "42b01741514ca977893ad8e05b8dfa9efce79067a2520b79ea6b990182e446a8"
+            },
+            "input.1.poly": {
+              "bytes": 33965,
+              "sha256": "aca8f9e98868d8c3d9dd68733f1a93455f0321016a5b0e94c8975cedf2ee0d2e"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "05915afcac7c665aad64b89a919201ec318662b8c7e90c596df0a42b1e8f9195"
+            }
+          }
+        },
+        "pq20a": {
+          "argv": [
+            "-pq20a0.038498336318456811",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 72201,
+              "sha256": "33bcd6ca373e7cfb443dc2df3f3da0780d051061ccf6185f0f9dd42ce4eb41c6"
+            },
+            "input.1.node": {
+              "bytes": 104267,
+              "sha256": "0c0bd1aec36f5dbc575541d81249d9b6ef9318d2f83ba6baea4e91df9d8258bd"
+            },
+            "input.1.poly": {
+              "bytes": 32119,
+              "sha256": "77636cbd2bfeab7342a14b3ba682e341d7cb00943ad765366485b1be640d955c"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "7777642097c2c1996956fb9117e21c10f45bfe79e44c92cb6ae00217f00656aa"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 31406,
+          "file": "input.node",
+          "sha256": "f5704c2f39af36a3a71f7bbd0f0d9be45368169bd8f76d616013a7955976ad52"
+        },
+        "poly": {
+          "bytes": 41294,
+          "file": "input.poly",
+          "sha256": "016da8073e4dde22ffe93d23cef7f063c0c4781c6cb54d7de3bec1b90d713947"
+        }
+      },
+      "source_file": "bubbles.poly",
+      "verts": 720
+    },
+    "dslim1": {
+      "area": "6.8775000000000004",
+      "bytes": 582683,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 32527,
+              "sha256": "36fdb516c21c788b5335bc916c6d435d1f63b4f531c41f70116a9d9206b8a070"
+            },
+            "input.1.node": {
+              "bytes": 44890,
+              "sha256": "ce43a6d53dea4e9f2c3a82778df4d2e83bf2ccf068c3fc15fc35be06baf89013"
+            },
+            "input.1.poly": {
+              "bytes": 34947,
+              "sha256": "140c196811a50d695cabb761dd5baf98726fbf1868316f298c7112df9845d591"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "465c87ed4b2b6b2ed13e548f47d6cecc1b3a1ca96c49cbf049df8950ffac84dc"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa6.8775000000000004",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 37396,
+              "sha256": "40d926df5ab523c19563c28d56d0586453f9fd41fffe3b9a711ba86f44bbe5e4"
+            },
+            "input.1.node": {
+              "bytes": 49928,
+              "sha256": "4c298a8cbc90abe65de6303adfbea6c9f987a798bce37160459af251083979c3"
+            },
+            "input.1.poly": {
+              "bytes": 36154,
+              "sha256": "cc00d7b72435c16962d2a56ccc3adeffbf52d66ef9306ea69094b42d7d1175f8"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "87ba64277e2a073a3041a03c3625bb1be24c6768288a02f0ef02ac6fd65dd343"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 38629,
+              "sha256": "fde77c4f778496eb42514a743fc89a1b7b71e4e5537a1ab81de86512f9d48f06"
+            },
+            "input.1.ele": {
+              "bytes": 32529,
+              "sha256": "580655c7728412751828897a7f7c674eb2113eedb9e7b58eab05ef63f7754f77"
+            },
+            "input.1.neigh": {
+              "bytes": 29040,
+              "sha256": "78d5aaa98486c43d6b6f7f9362b3db915a070ebaf48460cb3df2bddcdf97e777"
+            },
+            "input.1.node": {
+              "bytes": 44892,
+              "sha256": "33cf166043eb8aa2bfd3e5a801fb784442a100fc37ea856764da911d0ff320cb"
+            },
+            "input.1.poly": {
+              "bytes": 34949,
+              "sha256": "34b1dc53596620641b13685b41c4f024636e1ce861ca96abe3ba0838c077f08f"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 258,
+              "sha256": "465c87ed4b2b6b2ed13e548f47d6cecc1b3a1ca96c49cbf049df8950ffac84dc"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 14848,
+              "sha256": "2a66916fc5e8c674ce221641b11c1ac165cd21ebb4fec55b36869359ded8f89f"
+            },
+            "input.1.node": {
+              "bytes": 18826,
+              "sha256": "b96e8d379f52d60c6facdec991c3749cbb9bce02aba85a8a864311f9ba4239a6"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 136,
+              "sha256": "155113feb6c998e18a2f5ac8f8e7bf9e29ec83f47b40d0fc8bff647642224cfc"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 44979,
+              "sha256": "066d2fa6ebdc23ec5643de65d1f82d7af61a5352bb8c32e3c99e576c985837ba"
+            },
+            "input.1.node": {
+              "bytes": 50395,
+              "sha256": "52959af36e8045937f7bf44499015f77eb2fcab2fb1401661fc5246c937cee4a"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "d84b3bf9cb0a74987f9a9c0dd95d0edcd6ec716e7519d6cd8fc9ab77a6a8b714"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 14627,
+          "file": "input.node",
+          "sha256": "37753283323031778d1d9063af8a16ba37c6c33bd7edecd1bf2320e775a02c57"
+        },
+        "poly": {
+          "bytes": 22079,
+          "file": "input.poly",
+          "sha256": "deac91c233b5b73e1fd4229e61d557935d8ff6cd80aad296d5a53eb2e24b9481"
+        }
+      },
+      "source_file": "dslim1.poly",
+      "verts": 506
+    },
+    "grid2": {
+      "area": "0.01125",
+      "bytes": 130078,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 7226,
+              "sha256": "594723f426f529826d9f904bf6a719a478a07b17ba08f5e3d4f82ab8386c1cbb"
+            },
+            "input.1.node": {
+              "bytes": 7648,
+              "sha256": "0ccc33802025141fb679e38824c7c5af7cec872c7ff5b981957de28f205ffe5c"
+            },
+            "input.1.poly": {
+              "bytes": 8323,
+              "sha256": "0a13328a8c7a308eeedd2e2af59be8f5f4b9e11c13b6d0e16f91233586bd2f68"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dc3852905f53d275c680b47a7f2a61ee89cbdc224ee02d3073e619c53f7b87bf"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.01125",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12909,
+              "sha256": "0ac40e099f172ecb031c0bbfa62f370c89e0b38760977e9a0f12ad77908b92c7"
+            },
+            "input.1.node": {
+              "bytes": 13601,
+              "sha256": "f2eca7c07c735b7d10390bc7946b4ac47523a26202286a2a24001adc03b24db9"
+            },
+            "input.1.poly": {
+              "bytes": 9762,
+              "sha256": "4c2946df2fffd18a592b66fde5567b9e138c8ce2d326e61e94155504b5e12e14"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dde4f587e0d148cab283afe14f5e657047b8ff2b7e32cc98002eb054fa522419"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 8256,
+              "sha256": "c21b5327ccd4958f890d04e959757316d41f4385c081bcc4521cd5965a969b1a"
+            },
+            "input.1.ele": {
+              "bytes": 7228,
+              "sha256": "6d47104b982e6f6ceb676e196f30f7665e0aac207720235180ca6e10701e6fa8"
+            },
+            "input.1.neigh": {
+              "bytes": 6012,
+              "sha256": "cba7fe78be7be20f44bc14b25e57d146985634bff1e583563c43234963cd4956"
+            },
+            "input.1.node": {
+              "bytes": 7650,
+              "sha256": "688d8dd1170b8145a4e781dad14d20b178e90b795292e395a95b3502b06227f6"
+            },
+            "input.1.poly": {
+              "bytes": 8325,
+              "sha256": "c2730f2d46d13d0126457f176e0826964a2f0dcb359234269ff499686031cfaf"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dc3852905f53d275c680b47a7f2a61ee89cbdc224ee02d3073e619c53f7b87bf"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 2247,
+              "sha256": "d3cb164527b7f8796cc433d72738cb37c25563e97d0cd3f5adfaff1effc7f59d"
+            },
+            "input.1.node": {
+              "bytes": 1770,
+              "sha256": "7384ca6123f6595989e648d96a3be253c74f8174df499cd149aaad5a716f2510"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 131,
+              "sha256": "8d911515f294209a193d5b0ea61ba4130fc98a8c153730df2fca793fad40930e"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12178,
+              "sha256": "3d9706feddf82178c17ea2da485191bdb9daed67cf96a0397801fa94991047de"
+            },
+            "input.1.node": {
+              "bytes": 12874,
+              "sha256": "43bef982080d6e238d865613a21244ddaf1638c76cb919bddef56d18a17a7c31"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 134,
+              "sha256": "5d9549339567d0121169bebc43edab849cb7b6d54e1eff9256d4b41abe63f228"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 1161,
+          "file": "input.node",
+          "sha256": "69641128c963e620d2111855cd59a2afbba06ad6cc146493ebca398647081f19"
+        },
+        "poly": {
+          "bytes": 1890,
+          "file": "input.poly",
+          "sha256": "395ee48c14b479786741301d56d4e68fd48bd819d3fb68a5596ccba0b94d18ea"
+        }
+      },
+      "source_file": "grid2.poly",
+      "verts": 62
+    },
+    "grid3": {
+      "area": "0.01125",
+      "bytes": 130260,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 7226,
+              "sha256": "594723f426f529826d9f904bf6a719a478a07b17ba08f5e3d4f82ab8386c1cbb"
+            },
+            "input.1.node": {
+              "bytes": 7648,
+              "sha256": "0ccc33802025141fb679e38824c7c5af7cec872c7ff5b981957de28f205ffe5c"
+            },
+            "input.1.poly": {
+              "bytes": 8371,
+              "sha256": "5fa4d021912ea3f8f651efaf03486c8c5d1d428849ef65eebdbdd7a69b54b250"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dc3852905f53d275c680b47a7f2a61ee89cbdc224ee02d3073e619c53f7b87bf"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.01125",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12909,
+              "sha256": "0ac40e099f172ecb031c0bbfa62f370c89e0b38760977e9a0f12ad77908b92c7"
+            },
+            "input.1.node": {
+              "bytes": 13601,
+              "sha256": "f2eca7c07c735b7d10390bc7946b4ac47523a26202286a2a24001adc03b24db9"
+            },
+            "input.1.poly": {
+              "bytes": 9810,
+              "sha256": "8dc36f9e64799dd484d1d459273a8f903f09e7a6a68397fe9dc4a11739e5f796"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dde4f587e0d148cab283afe14f5e657047b8ff2b7e32cc98002eb054fa522419"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 8256,
+              "sha256": "c21b5327ccd4958f890d04e959757316d41f4385c081bcc4521cd5965a969b1a"
+            },
+            "input.1.ele": {
+              "bytes": 7228,
+              "sha256": "6d47104b982e6f6ceb676e196f30f7665e0aac207720235180ca6e10701e6fa8"
+            },
+            "input.1.neigh": {
+              "bytes": 6012,
+              "sha256": "cba7fe78be7be20f44bc14b25e57d146985634bff1e583563c43234963cd4956"
+            },
+            "input.1.node": {
+              "bytes": 7650,
+              "sha256": "688d8dd1170b8145a4e781dad14d20b178e90b795292e395a95b3502b06227f6"
+            },
+            "input.1.poly": {
+              "bytes": 8373,
+              "sha256": "fb7825f29dbf3386ff65b6ef2bac7e1b036f26883b4d29de810f15d1e2dd19ee"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "dc3852905f53d275c680b47a7f2a61ee89cbdc224ee02d3073e619c53f7b87bf"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 2247,
+              "sha256": "d3cb164527b7f8796cc433d72738cb37c25563e97d0cd3f5adfaff1effc7f59d"
+            },
+            "input.1.node": {
+              "bytes": 1770,
+              "sha256": "7384ca6123f6595989e648d96a3be253c74f8174df499cd149aaad5a716f2510"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 131,
+              "sha256": "8d911515f294209a193d5b0ea61ba4130fc98a8c153730df2fca793fad40930e"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12178,
+              "sha256": "3d9706feddf82178c17ea2da485191bdb9daed67cf96a0397801fa94991047de"
+            },
+            "input.1.node": {
+              "bytes": 12874,
+              "sha256": "43bef982080d6e238d865613a21244ddaf1638c76cb919bddef56d18a17a7c31"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 134,
+              "sha256": "5d9549339567d0121169bebc43edab849cb7b6d54e1eff9256d4b41abe63f228"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 1161,
+          "file": "input.node",
+          "sha256": "69641128c963e620d2111855cd59a2afbba06ad6cc146493ebca398647081f19"
+        },
+        "poly": {
+          "bytes": 1928,
+          "file": "input.poly",
+          "sha256": "ba7203014487f78457b97f2cecdd7c6bd8f51a90b95bdd5134749b70ee18b83b"
+        }
+      },
+      "source_file": "grid3.poly",
+      "verts": 62
+    },
+    "grid4": {
+      "area": "0.01125",
+      "bytes": 130839,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 7126,
+              "sha256": "475acf796e21453703f1fecc597b3a6346106bd595ebc33b49fa507f1d87f0a9"
+            },
+            "input.1.node": {
+              "bytes": 7615,
+              "sha256": "9765f0fc498fadb7d6254bc3df0c60cee8b485e95939cd4533862cffffa06cc4"
+            },
+            "input.1.poly": {
+              "bytes": 8295,
+              "sha256": "2623d862564af91cba0fd8bc9173a34dabd68865c4426daabff4c3c8293d3d2a"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "f014062bf6be45ea0a2196f0c4772ee8a06929738e8e2f00423a5ec67dba91cf"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.01125",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12659,
+              "sha256": "8e8c507a00321270eaddcdde2211a1d6986dbe4774dad89bbf1ff5336ce1d756"
+            },
+            "input.1.node": {
+              "bytes": 13414,
+              "sha256": "67a14bcee6f730bb2f1e80e408f5c5daff9e422ef81bb1b17cb77530ba753f6c"
+            },
+            "input.1.poly": {
+              "bytes": 9842,
+              "sha256": "b808c9563e6e35387b64551ff4ea7b6816593a5b3901d175e10c2f440eea9809"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "576778afbd32db61bfec824a92838db3487d584e36304a9e37300400bfc3925a"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 8144,
+              "sha256": "ce12b25371f852b21a395fc4bc498e75ee86e051d66e3391f3d525763e662471"
+            },
+            "input.1.ele": {
+              "bytes": 7128,
+              "sha256": "7b68bd54a61742204332dfb869961342c975907909fe9ed3b83a9f942e47e5e0"
+            },
+            "input.1.neigh": {
+              "bytes": 5924,
+              "sha256": "e4c403f7d8e41321150ab94f2047f2a9273df355099468049e5c9cb4af64f225"
+            },
+            "input.1.node": {
+              "bytes": 7617,
+              "sha256": "dbf32d2a40be1f0e438429f0f78bfe89f8fff1ff09f47262392ea2d416393341"
+            },
+            "input.1.poly": {
+              "bytes": 8297,
+              "sha256": "f1cc39f3615b3bc8dfc005d3936946a244566104f4852447e9ae016f7fc97dd9"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 251,
+              "sha256": "f014062bf6be45ea0a2196f0c4772ee8a06929738e8e2f00423a5ec67dba91cf"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 2247,
+              "sha256": "5cd60a40735b5f8c4d3991f2a0a8a5e00bade57b5a4161bab5839af2e71d4b8d"
+            },
+            "input.1.node": {
+              "bytes": 1908,
+              "sha256": "50ac9cbaa80672258b6bb2a7ef7c6a1c9ac225a785e87cd076aab870aa744987"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 131,
+              "sha256": "8d911515f294209a193d5b0ea61ba4130fc98a8c153730df2fca793fad40930e"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 12553,
+              "sha256": "1aed99e5baf326be9fff6c857d553c6b97e0db81e60e7a1e85494915e0ac6186"
+            },
+            "input.1.node": {
+              "bytes": 13682,
+              "sha256": "78068dac646e9d7503957781449392418499a86b34eaefbb04e11204d84ccf01"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 134,
+              "sha256": "2ce45209f4d14cb02a49f46bc07f7b48e6ecc8e428d3e4c098ba126c9cfa8678"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 1299,
+          "file": "input.node",
+          "sha256": "89c140de91914464d8aa1394ee4b7f2d9399a8606266e985350970926b7f3fb2"
+        },
+        "poly": {
+          "bytes": 2071,
+          "file": "input.poly",
+          "sha256": "027a540649fe270b1580aed9f37d505c1672bc7d9b4d07b3ca52507e0f02cbbb"
+        }
+      },
+      "source_file": "grid4.poly",
+      "verts": 62
+    },
+    "lrk": {
+      "area": "18.000000000000011",
+      "bytes": 3646464,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 241627,
+              "sha256": "08f1d5a0ca71d14e84beaed1cbc7b4bd7b2237e4aace8c87fa0805caa509eb7c"
+            },
+            "input.1.node": {
+              "bytes": 258072,
+              "sha256": "df7b73706562d8122ca4038f70ea5badcfdfbb6c1596b94720ee711ee8b0d9f7"
+            },
+            "input.1.poly": {
+              "bytes": 213091,
+              "sha256": "87ab6a71090727025e96a7ac3ba66b3fc2e48d15aca9511fc507124e53497094"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 262,
+              "sha256": "fb6a415c8c6998aa7cdba50561d217b1b6e041c876808167458ba9eb99fc6bb7"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa18.000000000000011",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 241996,
+              "sha256": "a0574bf18c6f026beed4ee7dfae4cc56e1e00d7f6318c24be7417565cc3e977b"
+            },
+            "input.1.node": {
+              "bytes": 258459,
+              "sha256": "c77987f6a5dd7c7ab0783c7838502746b45e1ab4fa004ea1b8134f71d4c257e9"
+            },
+            "input.1.poly": {
+              "bytes": 213299,
+              "sha256": "d43e793215ea18e19f54c62352413622109aee3e9d363b3fad032a5eec6e87db"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 262,
+              "sha256": "d5483fb21c3fe6137dc5aaa4811b2dd301265bdde795ae1dc6b81533d9e20a80"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 304957,
+              "sha256": "db7605c87442c48a07396f1726d7ad09526f60d57c8f8964141b625ebb4033a4"
+            },
+            "input.1.ele": {
+              "bytes": 241629,
+              "sha256": "7db54422652af04146ae3b0fddc8fbeb67175fbcd060edf7ba9babba6f616859"
+            },
+            "input.1.neigh": {
+              "bytes": 238114,
+              "sha256": "64454a07f2b2938ebc0fefe36c8716d64022a8a7cb772a0911f40adbfb5da634"
+            },
+            "input.1.node": {
+              "bytes": 258074,
+              "sha256": "e508920d79717084e830f20a56536e35ea14f3d3c7467dc9eeb380874c5b14f9"
+            },
+            "input.1.poly": {
+              "bytes": 213093,
+              "sha256": "7e807f7caf14e1392ff263634addc0d6e7f33af794e0a5c53215141f1b3fe017"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 262,
+              "sha256": "fb6a415c8c6998aa7cdba50561d217b1b6e041c876808167458ba9eb99fc6bb7"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 99999,
+              "sha256": "c4768b275840f38ae562339332389586e4bffa352b7012d1b9af1b94479fc006"
+            },
+            "input.1.node": {
+              "bytes": 107206,
+              "sha256": "5bc55b7ed48e67ab84eca9fc7c72ff96ba159b5230026c0131fb28e7c12e9125"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "8c0d19080c6ae55da7b0b11064019750d62db62b128ceac6c80a22d2b5dffb29"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 260976,
+              "sha256": "bff4c3e3dc8d7ca78e1797d3d22d54edad3c9ca83eaa89fcb79842762782b9c7"
+            },
+            "input.1.node": {
+              "bytes": 276803,
+              "sha256": "c437cf91724b55fc37912fcc6f5e799fc4b0a409408e8f8c92b230d9b62b1227"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 140,
+              "sha256": "399f94ab27e383504e398c19ecb4962cd1b8e39a149fc7c5f2b6ad2c52e05cb9"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 91814,
+          "file": "input.node",
+          "sha256": "8918d6a1eeabffed2892bd95710dc04c49d55a684c7f95c278079a0e4db8cd08"
+        },
+        "poly": {
+          "bytes": 126191,
+          "file": "input.poly",
+          "sha256": "9e10be4ebc65c3698e058cba140b4eac93e9dae359a7a1f9edd37759fbc0c6ee"
+        }
+      },
+      "source_file": "lrk.poly",
+      "verts": 2036
+    },
+    "motor1": {
+      "area": "7.4138347648318446",
+      "bytes": 101510,
+      "families": {
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 23273,
+              "sha256": "eca7e84ab18ed0a49656ce13d133a3e57baf2bd9e0f7f63f6898fb2a83ab8f43"
+            },
+            "input.1.node": {
+              "bytes": 26293,
+              "sha256": "522a3e60481299c394b6b2d189430c1b8dce919209ca5ee8b46233dcc6662771"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 135,
+              "sha256": "795f4d218028566738bfb2c421ede9e6dfe8c410d5f8119e2f2e2abe0d1cf096"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 22050,
+          "file": "input.node",
+          "sha256": "bd1ba31f647b3f895074b04c84f4f02cfa3b1464867f021f0b860a758ba6c161"
+        },
+        "poly": {
+          "bytes": 29759,
+          "file": "input.poly",
+          "sha256": "d963c3c66e69b9ded9a96450d400294972b61cc91293a254fdaf3505fb6fa7a6"
+        }
+      },
+      "source_file": "motor1.poly",
+      "verts": 515
+    },
+    "motor2": {
+      "area": "7.4138347648318446",
+      "bytes": 462614,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 33502,
+              "sha256": "26ffb22a83a2554441c4b4a09e19fc96766fb08fa37891fd10b073f74c65c072"
+            },
+            "input.1.node": {
+              "bytes": 36794,
+              "sha256": "245f2d2fcf678568e61340022dd29ab8ff1f67245fa3b9e8035d3c187cd1b6fa"
+            },
+            "input.1.poly": {
+              "bytes": 29132,
+              "sha256": "da12c84b7572adaefd6f89dc58e9a2067df7ca27001c4738bb4fb7e45b1272ba"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 256,
+              "sha256": "eeee4ddb7d9e97724cf84470f78dda744e0816e4f674c8afe75b7d8e96344011"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 38571,
+              "sha256": "47e701fca732e8347b451a470d3c4e6588bdbdb7180a38c6ef92cbd259ea2405"
+            },
+            "input.1.ele": {
+              "bytes": 33504,
+              "sha256": "962954164b86c43f42454ebc701826606d39dc5c02781b306a2573f1ded4eeec"
+            },
+            "input.1.neigh": {
+              "bytes": 30102,
+              "sha256": "b2bfede8f298b680bf632c179a27e78b3c58da0d4ba7da8f28252e1215db5d79"
+            },
+            "input.1.node": {
+              "bytes": 36796,
+              "sha256": "6d6959a62df54656d47c3f3013f148525ee08832b01456bc9858df3b7e2ed53e"
+            },
+            "input.1.poly": {
+              "bytes": 29134,
+              "sha256": "bc187195a2ff8a23bbe8625aa51e61ab6605cb4685988e658a0c7b51191fa9eb"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 256,
+              "sha256": "eeee4ddb7d9e97724cf84470f78dda744e0816e4f674c8afe75b7d8e96344011"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 16773,
+              "sha256": "75edc91f0c5dde0e25e70bfa6fee44c93846b65620802826a83e7e7dc8a2e94d"
+            },
+            "input.1.node": {
+              "bytes": 18619,
+              "sha256": "007f581b225680b4358a5baae85187687353cbf0cfd32e8e880f8c9c6321cc5d"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 135,
+              "sha256": "cc357b2a6c096ff9072683a1a1a2071582057d8e2c2414d0507872684ca9a9e1"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 55854,
+              "sha256": "2b4933487835b585f7e38d3c0ae5dedf7930beeb4e43d90eac24605c8aae89b3"
+            },
+            "input.1.node": {
+              "bytes": 66583,
+              "sha256": "f3f82706b8eb3eaabe10bc64573a28ecf54cfa6f5cb787e613e623a8cf3172b4"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "4b0f10c608c35aab1f18f14b778e373d8060ea68eee046efeddd1dda2e841b01"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 15582,
+          "file": "input.node",
+          "sha256": "efe926c0fd831b3de3041ed018c5e128e328b4a2b0ea4bac5e4a7ff186186b56"
+        },
+        "poly": {
+          "bytes": 20883,
+          "file": "input.poly",
+          "sha256": "275cc5b941198d95384a503c29f23643f8ad62b656de8582f9277323ecb19302"
+        }
+      },
+      "source_file": "motor2.poly",
+      "verts": 361
+    },
+    "myExample": {
+      "area": "0.10388600000000001",
+      "bytes": 45328,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 2025,
+              "sha256": "b7a1932308ac74995c6debfe351a1bcbde140f04c649f943f5c3b87851fd21fe"
+            },
+            "input.1.node": {
+              "bytes": 3014,
+              "sha256": "587eed62b3a8f81a7635e95393b55e607426ca93f28b8bd891cd6a8312165b27"
+            },
+            "input.1.poly": {
+              "bytes": 2583,
+              "sha256": "86361efc6c8b78a599f6292646ff1dc6fce2fc98122706d9fa8b5c974b5ceecd"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 247,
+              "sha256": "c9f3a039f5672627019e91b096fe92e38c79934b843d29efeaa00fa61f0a523e"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.10388600000000001",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 7571,
+              "sha256": "193c76e08325c80f3a49cdd848aabe6061a14b85f58e15b54f349d552c0526a6"
+            },
+            "input.1.node": {
+              "bytes": 9408,
+              "sha256": "368b71a0988fa4bc3061fce232de9f9fe5a648904dbc33116591450bee7e34bb"
+            },
+            "input.1.poly": {
+              "bytes": 3819,
+              "sha256": "a77fc61351fb6065aae54d2341540934dbbc8152fb5e150ac78eb23295fb7662"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 250,
+              "sha256": "073bbcb7687141f09e4073f84076a0186fdf0f11fb0bb45b7a03972303118530"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 2333,
+              "sha256": "153cd88bf77755334e4b61b4eee28a2127c996ab228df1a9259c6d2dbf364e7e"
+            },
+            "input.1.ele": {
+              "bytes": 2027,
+              "sha256": "a337784568c004471336d635806f430db2cc45266587456fbdd7db8e586100ac"
+            },
+            "input.1.neigh": {
+              "bytes": 1526,
+              "sha256": "173acd0dad6db9216711a3f559e1398a38e3554e899e6c33bd246c7e7a82c859"
+            },
+            "input.1.node": {
+              "bytes": 3016,
+              "sha256": "12b76f4c5e86e4e6a90d7e2147c37a835d4e3a736e3343d78d705903e093bccc"
+            },
+            "input.1.poly": {
+              "bytes": 2585,
+              "sha256": "310149ef0836761ec3b01db9601dc64e2f5e856a5e54cf145fad4eaba16445c3"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 247,
+              "sha256": "c9f3a039f5672627019e91b096fe92e38c79934b843d29efeaa00fa61f0a523e"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 997,
+              "sha256": "7a95fe7f4fcb910ac4769d1c54e12c884eb1848006ed427c8c5e55fa0db0840b"
+            },
+            "input.1.node": {
+              "bytes": 1246,
+              "sha256": "881491fef6824ca4e72f0320d3ee77019a3e80498b27c1fbfbe7bbcc07c2b74b"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 129,
+              "sha256": "d51463e1534adccfd56f294d05016b613f5cca24b10b604d1723597bb487ab5b"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 979,
+          "file": "input.node",
+          "sha256": "5e8e2d7ae246919aef0e4457a0e0eea47fb42ee5e424ecd874f135e05da9a269"
+        },
+        "poly": {
+          "bytes": 1326,
+          "file": "input.poly",
+          "sha256": "1f13390a139a44c3028a2c377276c0bb7b86738b90bab2d5ebefb4709a2cdd26"
+        }
+      },
+      "source_file": "myExample.poly",
+      "verts": 24
+    },
+    "nearline": {
+      "area": "0.02",
+      "bytes": 56586,
+      "families": {
+        "p": {
+          "argv": [
+            "-p",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 149,
+              "sha256": "8f96c7e70081426302d3da4764bc2cb04ad9dedb964e7d4b0eaa18028cc3c29d"
+            },
+            "input.1.node": {
+              "bytes": 165,
+              "sha256": "8ee15389de18f26168d979454bb0ce003c76ce313e9eb42e21d51123c8456d5e"
+            },
+            "input.1.poly": {
+              "bytes": 167,
+              "sha256": "fbd54930be2be89b59e1f712c293f5f698d2cf58d753facf9c0e05d3c6db6ad4"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 238,
+              "sha256": "9fd95151559fb3a9c7b9ee95f3d1f2820ee631d7c6a649e0ff934bd1dfe3c64a"
+            }
+          }
+        },
+        "pa": {
+          "argv": [
+            "-pa0.02",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 8031,
+              "sha256": "259450a56eed696445d88e0070ca4f647ce56c7a03eb4ff45e3d9b61d44edd3c"
+            },
+            "input.1.node": {
+              "bytes": 8321,
+              "sha256": "1bcacc349eafb6e8166627d0465fb47f92304a40ef8c25dcb1e7d1f9a5d349f4"
+            },
+            "input.1.poly": {
+              "bytes": 794,
+              "sha256": "6566e2a94c41b94d0aaa1da18933b8389a3f3e552b13f0fa1232200a977f1c07"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 246,
+              "sha256": "4fda4785d87d1258cb434a3a713bbd71cbfb3cdab065d0234acde67299174f07"
+            }
+          }
+        },
+        "pen": {
+          "argv": [
+            "-pen",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly",
+            "edge",
+            "neigh"
+          ],
+          "files": {
+            "input.1.edge": {
+              "bytes": 168,
+              "sha256": "a0be4104de5a9fb5f6328fad1fbb51aefcb865b60c5824cfe7d366a0565b2612"
+            },
+            "input.1.ele": {
+              "bytes": 151,
+              "sha256": "862aab039d9886cd5e73091e1fb1cbf268fda7d5d87d6b0f3e725f06439aaeac"
+            },
+            "input.1.neigh": {
+              "bytes": 116,
+              "sha256": "8bcf280d9592df83b0a3a3e7f0eb1001df4aaca39816ea7ea1319e802b171a55"
+            },
+            "input.1.node": {
+              "bytes": 167,
+              "sha256": "e9d08b29634f8fcbb36f63a2efbe94967be415d14eab5783751df050d07e27e3"
+            },
+            "input.1.poly": {
+              "bytes": 169,
+              "sha256": "4628e8c4a03bc9f25084dbf5e86d2672e8377693a9076ef0b92529441d3e80a6"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 238,
+              "sha256": "9fd95151559fb3a9c7b9ee95f3d1f2820ee631d7c6a649e0ff934bd1dfe3c64a"
+            }
+          }
+        },
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 146,
+              "sha256": "a64bb969df9bc5ccb612c2f11978fb75e05811004fd8a640ba10fd6bdd09583c"
+            },
+            "input.1.node": {
+              "bytes": 162,
+              "sha256": "2dfa446e8607998f86467a47af62453e5472e4746fb262475593fbbaef8bb007"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 125,
+              "sha256": "ae44f1ab342c731b456a4da9a8266c2cc1e31877ca0cefcb87ec7f2e5fc9db6e"
+            }
+          }
+        },
+        "pq20": {
+          "argv": [
+            "-pq20",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 1878,
+              "sha256": "9dd406773da9e695c9557f9dcab8dd5c8059cadb0467869f7e74f58db1b010e4"
+            },
+            "input.1.node": {
+              "bytes": 2097,
+              "sha256": "8021b92e5c13d27b7aee8440fb6321243ac075ff93530cfba4adf67e6e15f07c"
+            },
+            "input.1.poly": {
+              "bytes": 1062,
+              "sha256": "c08362e98b01f5118573aa57a2f4959da3bfb69474ec474d5300a4edbc7fd8b4"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 244,
+              "sha256": "2d949571991a3928409d00a87401458e62c8bac8ef35229fc973ffe1c1072acf"
+            }
+          }
+        },
+        "pq20U120": {
+          "argv": [
+            "-pq20U120",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 2332,
+              "sha256": "7d820ab4f4b708a164b916b49e1eeca4c941d77bda329f0603553d908c229dcd"
+            },
+            "input.1.node": {
+              "bytes": 2620,
+              "sha256": "0a824f41b4dd596c693c4704bb0577e2a01981ad42746b9715ff2472c40d5618"
+            },
+            "input.1.poly": {
+              "bytes": 1066,
+              "sha256": "8dd7d00ab5d86004b13f3907a9b3df1cee1300f9c668bdcdd0b2ff321b028f6c"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 244,
+              "sha256": "5fef8f72e9e6305b3c9d5917abde6af3d6eecd555fd4c15fa1b468c9148e4c39"
+            }
+          }
+        },
+        "pq20a": {
+          "argv": [
+            "-pq20a0.02",
+            "input.poly"
+          ],
+          "expected": [
+            "node",
+            "ele",
+            "poly"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 9334,
+              "sha256": "c209682e5433121adf938bed5f6c823068749efdf209032068c498101b3f9df5"
+            },
+            "input.1.node": {
+              "bytes": 9709,
+              "sha256": "9da55df0d8c588a960fe8333cb1b7cdc5ad1f5f2c431bb9a770febfcf168cb32"
+            },
+            "input.1.poly": {
+              "bytes": 1715,
+              "sha256": "14639b0750e5de9799de79e7875e8ebbdf156ed9fa7ec85e7a79687cf11b3d76"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 246,
+              "sha256": "dafec7d4ebcd355b39a35901f5095d744ed2502b3bea3fe2350aa0ae4fd8a6fb"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 1877,
+              "sha256": "c25b1c0fb605615f511eda69f57fef2303cbb9c1c48a4b42521bd98036f8c7dc"
+            },
+            "input.1.node": {
+              "bytes": 2096,
+              "sha256": "77599ddfc5884abd412d27ac8fce4211cd1dba019b440151858a50502a974f89"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 130,
+              "sha256": "f163f6523526c3176872abcc3012e19ffc28f710306eed255a3f0b7349120782"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 53,
+          "file": "input.node",
+          "sha256": "e8bd597c1491c8339ad99e6c58e9a17cb71d6a7193e3c0ddee97e6c53b1ce126"
+        },
+        "poly": {
+          "bytes": 330,
+          "file": "input.poly",
+          "sha256": "cd4084c02501ac2e5535e49f687f60cc26e20efbe5a7f8bc5b21ea85e7063654"
+        }
+      },
+      "source_file": "nearline.poly",
+      "verts": 5
+    },
+    "rmb": {
+      "area": "0.11520000208641872",
+      "bytes": 464627,
+      "families": {
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 40799,
+              "sha256": "235e1da6794c276c77329e5502e4ee09467d2e88d27a4dda6d7571a2cc61c8c6"
+            },
+            "input.1.node": {
+              "bytes": 47695,
+              "sha256": "62dc9b26430a5fa960e5dedc3a69054f7bec6da37115b3f3a70a2c1debd32c3d"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 137,
+              "sha256": "a0e392091cb2f46ff0d2174e84777df6bccacefd5c38ce03a9852ffec479a2d6"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 133454,
+              "sha256": "4a638f011649f77cdb0d86626130846f75ccb45c3beacc37b1b6667e69c8e975"
+            },
+            "input.1.node": {
+              "bytes": 147867,
+              "sha256": "81e0f1be7bd38ad7314afc3b2442ca88305abd0a5941b93c898d2092a9336621"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "3554b7c0a542398b36d7fcd022a34b24abf487fd2dba818ec56f9fd166047f46"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 40456,
+          "file": "input.node",
+          "sha256": "18aacdb353e4d6b99dd62d88635ad7122fb77a0ce87bb6ab16016eb4f23004c5"
+        },
+        "poly": {
+          "bytes": 54081,
+          "file": "input.poly",
+          "sha256": "5eaf4209366b6e18196ddea2985ea6c735579cbf0eaf7ada8426a40fab4c20a4"
+        }
+      },
+      "source_file": "rmb.poly",
+      "verts": 888
+    },
+    "roters1b": {
+      "area": "0.13125000000000001",
+      "bytes": 588514,
+      "families": {
+        "plain": {
+          "argv": [
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 78599,
+              "sha256": "8b1ee18e5df19fbb8b6affb3a229bc33add30c6f52ca0e06cbbef4d58fdbee9f"
+            },
+            "input.1.node": {
+              "bytes": 63633,
+              "sha256": "f1e08a869920aeb862cbae9cb9f544c7029c5a07f296e2cd36f80e879a1680c8"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "ad7075b9ad40cc104a29a746836767a473edb4a87d342c42277eeb67af3d5894"
+            }
+          }
+        },
+        "q20": {
+          "argv": [
+            "-q20",
+            "input.node"
+          ],
+          "expected": [
+            "node",
+            "ele"
+          ],
+          "files": {
+            "input.1.ele": {
+              "bytes": 164754,
+              "sha256": "f2e72b0ce160e92cff557a26c963683f75b92533f490f08dfe02ebd8e1d1edde"
+            },
+            "input.1.node": {
+              "bytes": 154687,
+              "sha256": "f17ac0359f766cb2d33419a65044e17bfa986d480f8ff3a442506c0c39806c10"
+            },
+            "oracle-stdout.txt": {
+              "bytes": 138,
+              "sha256": "20cac06d2ba0efada235562a1ef15db3d2c774da89d25c8b04cb6598672954ae"
+            }
+          }
+        }
+      },
+      "gzipped": false,
+      "input": {
+        "node": {
+          "bytes": 51415,
+          "file": "input.node",
+          "sha256": "7edff5878121d8c39da0589bf20da4adc6895ff4e231c30b6cbdd59b8c49294d"
+        },
+        "poly": {
+          "bytes": 75150,
+          "file": "input.poly",
+          "sha256": "4d1e15ee31d26e417645623a0ab2eb295fdfd9fd9b923e2a04663d5644d93712"
+        }
+      },
+      "source_file": "roters1b.poly",
+      "verts": 1581
+    }
+  },
+  "generated_by": "tools/oracle/freeze_tangle.py",
+  "input_provenance": {
+    "input.node": "deterministic projection of the .poly vertex section (header from the .poly header, vertex lines joined with single spaces, same indices and columns)",
+    "input.poly": "verbatim copy of the tangle .poly file"
+  },
+  "invocation_contract": "fresh run dir; the tool is invoked through a symlink named ./candidate with argv from families[tag].argv; ORACLE_HARNESS_CASE and ORACLE_HARNESS_FAMILY are set; stdout and stderr are captured; the ./candidate name is load-bearing (the writers embed argv[0] in the output trailer). A case with gzipped=true stores every file as logical-name plus .gz. Identical to the oracle-r0 contract in tests/fixtures/README.md.",
+  "kind": "frozen-parity-fixtures",
+  "manifest_version": 1,
+  "source": {
+    "map": 92,
+    "oracle_recipe": "tools/oracle/build-oracle.sh",
+    "oracle_sha256": "9af462136c77f812f44304ed2befe3bdf958f0d95eea879793db5e2678bf34e4",
+    "selection": "SELECTION.json",
+    "tangle_commit": "efdcd8ff6edfa228e70070fc4f8f1869b2df6645",
+    "tangle_license": "MIT",
+    "tangle_repo": "https://github.com/dcm3c/tangle",
+    "ticket": 94
+  },
+  "totals": {
+    "bytes": 14363093,
+    "cases": 14,
+    "files": 269,
+    "gzipped_cases": [
+      "CircleOnBoundary"
+    ],
+    "runs": 61
+  }
+}

@@ -1,0 +1,14 @@
+
+Statistics:
+
+  Input vertices: 5
+  Input segments: 4
+  Input holes: 0
+
+  Mesh vertices: 5
+  Mesh triangles: 4
+  Mesh edges: 8
+  Mesh exterior boundary edges: 4
+  Mesh interior boundary edges: 0
+  Mesh subsegments (constrained edges): 4
+
