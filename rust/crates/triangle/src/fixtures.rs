@@ -56,27 +56,35 @@ pub(crate) fn behavior_poly(poly: bool) -> Behavior {
     }
 }
 
+/// The shared construction tail of the derived-field fixtures:
+/// tweak the fields, then run the landed behavior_update exactly
+/// like the validate tail of a parsed command line.
+fn behavior_updated(mut b: Behavior, tweak: impl FnOnce(&mut Behavior)) -> Behavior {
+    tweak(&mut b);
+    b.update_derived_fields();
+    b
+}
+
 /// A behavior mirroring C's '-pq20' quality flows (the lens and
 /// angle thresholds need the derived goodangle), computed through
 /// the landed behavior_update exactly like a parsed command line.
 pub(crate) fn behavior_poly_q(poly: bool, minangle: f64) -> Behavior {
-    let mut b = behavior_poly(poly);
-    b.quality = true;
-    b.minangle = minangle;
-    b.update_derived_fields();
-    b
+    behavior_updated(behavior_poly(poly), |b| {
+        b.quality = true;
+        b.minangle = minangle;
+    })
 }
 
 /// -q MINANGLE through behavior_update: the quality, refine and
 /// acute angle gates read the derived goodangle.
 pub(crate) fn behavior_q(minangle: f64) -> Behavior {
-    let mut b = Behavior {
-        quality: true,
-        ..Behavior::default_form()
-    };
-    b.minangle = minangle;
-    b.update_derived_fields();
-    b
+    behavior_updated(
+        Behavior {
+            quality: true,
+            ..Behavior::default_form()
+        },
+        |b| b.minangle = minangle,
+    )
 }
 
 /// -q MINANGLE -u MAXANGLE (the aCute upper bound): the goodangle
@@ -84,14 +92,16 @@ pub(crate) fn behavior_q(minangle: f64) -> Behavior {
 /// acute-gated tests use it, so it compiles with the feature.
 #[cfg(feature = "acute")]
 pub(crate) fn behavior_q_u(minangle: f64, maxangle: f64) -> Behavior {
-    let mut b = Behavior {
-        quality: true,
-        ..Behavior::default_form()
-    };
-    b.minangle = minangle;
-    b.maxangle = maxangle;
-    b.update_derived_fields();
-    b
+    behavior_updated(
+        Behavior {
+            quality: true,
+            ..Behavior::default_form()
+        },
+        |b| {
+            b.minangle = minangle;
+            b.maxangle = maxangle;
+        },
+    )
 }
 
 /// A behavior with minangle (through behavior_update's derived
@@ -105,29 +115,14 @@ pub(crate) fn behavior_y(minangle: f64, nobisect: i32) -> Behavior {
 /// -q -a MAXAREA (fixedarea): splittriangle's area branch, which is
 /// findcircumcenter in both feature shapes.
 pub(crate) fn behavior_a(maxarea: f64) -> Behavior {
-    let mut b = Behavior {
-        quality: true,
-        fixedarea: true,
-        ..Behavior::default_form()
-    };
-    b.maxarea = maxarea;
-    b.update_derived_fields();
-    b
-}
-
-/// A Behavior the -r reconstruct path runs under: refine implies
-/// usesegments even without -p (the raw delaunay rows must carry
-/// the subseg slots reconstruct's vertex-stack pun borrows).
-/// Relocated from algorithm/segments.rs, where it was equally
-/// uncalled (shielded by that module's file-level dead_code
-/// allow); it stays the one owner's copy of the -r shape.
-#[allow(dead_code)]
-pub(crate) fn behavior_refine() -> Behavior {
-    Behavior {
-        refine: true,
-        usesegments: true,
-        ..Behavior::default_form()
-    }
+    behavior_updated(
+        Behavior {
+            quality: true,
+            fixedarea: true,
+            ..Behavior::default_form()
+        },
+        |b| b.maxarea = maxarea,
+    )
 }
 
 /// The dwyer-off alternation of the plain Behavior (delaunay's
