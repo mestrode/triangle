@@ -1,0 +1,705 @@
+{
+  "derived_by": "tools/oracle/freeze_tangle.py --reselect",
+  "files": {
+    "CircleOnBoundary.poly": {
+      "area": 0.061875,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.18
+        },
+        "pq20U120": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.37
+        },
+        "pq20a": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.11
+        },
+        "q20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        }
+      },
+      "reason": "",
+      "verts": 374
+    },
+    "badarc_idx.poly": {
+      "excluded": true,
+      "reason": "trailing content after 4th section (arc or PBC): '1 1'"
+    },
+    "badseg_idx.poly": {
+      "excluded": true,
+      "reason": "segment endpoint 9 not a declared vertex (malformed PSLG)"
+    },
+    "bigGrid2.poly": {
+      "area": 7.526955213254609,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pa": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pen": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        },
+        "pq20": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pq20U120": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pq20a": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "q20": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        }
+      },
+      "reason": "",
+      "verts": 5331
+    },
+    "bubbles.poly": {
+      "area": 0.03849833631845681,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.03
+        },
+        "pq20U120": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        },
+        "pq20a": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.02
+        },
+        "q20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        }
+      },
+      "reason": "",
+      "verts": 720
+    },
+    "dslim1.poly": {
+      "area": 6.8775,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "pq20U120": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "pq20a": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.02
+        }
+      },
+      "reason": "",
+      "verts": 506
+    },
+    "grid2.poly": {
+      "area": 0.01125,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pq20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20U120": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20a": {
+          "exit": "timeout",
+          "frozen": false,
+          "reason": "oracle exceeds the 60s wall cap"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        }
+      },
+      "reason": "",
+      "verts": 62
+    },
+    "grid3.poly": {
+      "area": 0.01125,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20U120": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20a": {
+          "exit": "timeout",
+          "frozen": false,
+          "reason": "oracle exceeds the 60s wall cap"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        }
+      },
+      "reason": "",
+      "verts": 62
+    },
+    "grid4.poly": {
+      "area": 0.01125,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pq20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20U120": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        },
+        "pq20a": {
+          "exit": "timeout",
+          "frozen": false,
+          "reason": "oracle exceeds the 60s wall cap"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        }
+      },
+      "reason": "",
+      "verts": 62
+    },
+    "lrk.poly": {
+      "area": 18.00000000000001,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.03
+        },
+        "pq20": {
+          "exit": "timeout",
+          "frozen": false,
+          "reason": "oracle exceeds the 60s wall cap"
+        },
+        "pq20U120": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "pq20a": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.07
+        }
+      },
+      "reason": "",
+      "verts": 2036
+    },
+    "motor1.poly": {
+      "area": 7.413834764831845,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pa": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pen": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pq20U120": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pq20a": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "q20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        }
+      },
+      "reason": "",
+      "verts": 515
+    },
+    "motor2.poly": {
+      "area": 7.413834764831845,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pa": {
+          "exit": 251,
+          "frozen": false,
+          "reason": "oracle exited 251"
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.02
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 1,
+          "frozen": false,
+          "reason": "oracle exited 1"
+        },
+        "pq20U120": {
+          "exit": 1,
+          "frozen": false,
+          "reason": "oracle exited 1"
+        },
+        "pq20a": {
+          "exit": 1,
+          "frozen": false,
+          "reason": "oracle exited 1"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.02
+        }
+      },
+      "reason": "",
+      "verts": 361
+    },
+    "myExample.poly": {
+      "area": 0.103886,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pq20": {
+          "exit": 245,
+          "frozen": false,
+          "reason": "oracle exited 245"
+        },
+        "pq20U120": {
+          "exit": 245,
+          "frozen": false,
+          "reason": "oracle exited 245"
+        },
+        "pq20a": {
+          "exit": 245,
+          "frozen": false,
+          "reason": "oracle exited 245"
+        },
+        "q20": {
+          "exit": -11,
+          "frozen": false,
+          "reason": "oracle exited -11"
+        }
+      },
+      "reason": "",
+      "verts": 24
+    },
+    "nearline.poly": {
+      "area": 0.02,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pa": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pen": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pq20U120": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        },
+        "pq20a": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.0
+        }
+      },
+      "reason": "",
+      "verts": 5
+    },
+    "pbc_mismatch.poly": {
+      "excluded": true,
+      "reason": "trailing content after 4th section (arc or PBC): '2 1'"
+    },
+    "rmb.poly": {
+      "area": 0.11520000208641872,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pa": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pen": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pq20U120": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "pq20a": {
+          "exit": 248,
+          "frozen": false,
+          "reason": "oracle exited 248"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        }
+      },
+      "reason": "",
+      "verts": 888
+    },
+    "roters1b.poly": {
+      "area": 0.13125,
+      "excluded": false,
+      "families": {
+        "p": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pa": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pen": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "plain": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.01
+        },
+        "pq20": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pq20U120": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "pq20a": {
+          "exit": 250,
+          "frozen": false,
+          "reason": "oracle exited 250"
+        },
+        "q20": {
+          "exit": 0,
+          "frozen": true,
+          "wall_s": 0.04
+        }
+      },
+      "reason": "",
+      "verts": 1581
+    },
+    "two_circles.poly": {
+      "excluded": true,
+      "reason": "vertex line has 4 columns, expected 3 (LFS/extra column?)"
+    },
+    "wedge_pbc.poly": {
+      "excluded": true,
+      "reason": "trailing content after 4th section (arc or PBC): '2 1'"
+    }
+  },
+  "kind": "tangle-fixture-selection",
+  "policy": {
+    "area_target_elements": 200,
+    "note": "machine-policy-bound sweep: re-derivation on other hardware may disagree on borderline cases; this table is authoritative until an explicit refresh ticket",
+    "vm_limit_kb": 3500000,
+    "wall_cap_s": 60
+  },
+  "selection_version": 1
+}

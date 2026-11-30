@@ -38,3 +38,32 @@ tools/oracle/freeze_fixtures.py (a case whose committed total
 exceeds the 5 MiB per-case cap is stored entirely .gz with mtime=0;
 nothing is ever skipped).
 
+
+## tangle-r0
+
+Base-format .poly files from dcm3c/tangle (MIT, commit efdcd8f) meshed
+by the pinned C oracle: 14 cases x per-file option-family subsets =
+61 runs (ticket #94). The on-disk layout, MANIFEST.json schema and
+invocation contract are identical to oracle-r0:
+
+- tangle-r0/<case>/input.poly - verbatim copy of the tangle .poly file
+- tangle-r0/<case>/input.node - deterministic projection of the .poly
+  vertex section (same indices and columns)
+- tangle-r0/<case>/<family>/input.1.* and oracle-stdout.txt - pinned
+  oracle outputs and captured stdout+stderr
+- tangle-r0/MANIFEST.json - provenance (tangle repo+commit, oracle
+  sha256), per-run argv and the sha256 of every frozen file
+- tangle-r0/SELECTION.json - the authoritative selection table
+
+Selection: only Triangle-compatible base-format inputs are eligible.
+Files using tangle-only extensions (arc or PBC sections, LFS columns)
+or malformed PSLGs are excluded with a reason, and per file only the
+option families the oracle meshes successfully are frozen, with the
+oracle exit status recorded for every excluded family. The sweep is
+machine-policy-bound (60 s wall cap, 3.5 GB address-space limit);
+re-derivation on other hardware may disagree on borderline cases, so
+SELECTION.json is authoritative until an explicit refresh ticket.
+
+Regeneration is byte-identical via tools/oracle/freeze_tangle.py
+(same 5 MiB per-case gzip rule as oracle-r0); re-derivation of the
+selection is tools/oracle/freeze_tangle.py --reselect.
