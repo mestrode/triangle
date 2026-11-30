@@ -64,6 +64,12 @@ mod io;
 mod mesh;
 mod predicates;
 
+// The one crate-level cfg(test) fixture seam (issue #76): the
+// Behavior construction helpers and the shared mesh fixtures every
+// test module takes from; invisible in release builds.
+#[cfg(test)]
+pub(crate) mod fixtures;
+
 /// Crate/lib version, mirroring triangle_version()'s numeric form and the
 /// C Triangle_VERSION 1.7.0 in src/CMakeLists.txt (the fork's numbering).
 pub const VERSION: (u32, u32, u32) = (1, 7, 0);

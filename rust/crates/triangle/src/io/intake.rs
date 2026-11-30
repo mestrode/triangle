@@ -151,7 +151,7 @@ mod tests {
         // The .node text reaches MeshInput through the reader and
         // the fill in one call; the coordinates, attributes and
         // markers are the shared three_points fixture.
-        let (points, attributes, markers) = crate::io::fixtures::three_points();
+        let (points, attributes, markers) = crate::fixtures::three_points();
         let src = "3 2 1 1\n\
                    1 2.0 3.0 7.0 5\n\
                    2 -1.0 0.5 8.0 0\n\

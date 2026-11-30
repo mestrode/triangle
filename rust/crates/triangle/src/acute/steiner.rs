@@ -2811,31 +2811,7 @@ pub(crate) fn longest_shortest_edge(aodist: f64, dadist: f64, dodist: f64) -> i3
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// -q MINANGLE through behavior_update, exactly like algorithm/algorithm/refine.rs's
-    /// fixture helper; the goodangle the angle gates read.
-    fn behavior_q(minangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.update_derived_fields();
-        b
-    }
-
-    /// -q MINANGLE -u MAXANGLE (the aCute upper bound): the goodangle
-    /// and maxgoodangle pair the testTriangleAngle gate reads.
-    fn behavior_q_u(minangle: f64, maxangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.maxangle = maxangle;
-        b.update_derived_fields();
-        b
-    }
+    use crate::fixtures::{behavior_q, behavior_q_u};
 
     /// mesh_dim 2 like every stage-1 fixture; no extras.
     fn mesh(b: &Behavior) -> Mesh {

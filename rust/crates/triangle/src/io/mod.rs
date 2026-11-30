@@ -37,13 +37,11 @@
 //!   this crate's unchanged public Error at the intake seam (issue
 //!   #78; the api.rs read wrappers are filename adapters over it).
 //!
-//! Test fixtures shared across the io tests live in the cfg(test)
-//! fixtures module (io/fixtures.rs, the issue #72 consolidation).
+//! Test fixtures live in the crate-level cfg(test) fixtures module
+//! (crate::fixtures, the issue #76 seam; the issue #72 io-local
+//! consolidation lifted to the crate root).
 
 pub(crate) mod arrays;
 pub(crate) mod eps;
 pub(crate) mod intake;
 pub(crate) mod marshal;
-
-#[cfg(test)]
-pub(crate) mod fixtures;

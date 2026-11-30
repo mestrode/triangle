@@ -1811,18 +1811,9 @@ pub(crate) fn carve_holes(
 mod tests {
     use super::*;
     use crate::algorithm::delaunay::delaunay;
+    use crate::fixtures::behavior_poly as behavior;
     use crate::input::Hole;
     use crate::mesh::handles::NULL_ROW;
-
-    /// The Behavior for the test at hand, composed exactly like the
-    /// landed modules' test helpers.
-    fn behavior(poly: bool) -> Behavior {
-        Behavior {
-            poly,
-            usesegments: poly,
-            ..Behavior::default_form()
-        }
-    }
 
     /// A vertex row with real coordinates (the fan-builder pattern of
     /// the landed tests; vx ids start at 1, D1).

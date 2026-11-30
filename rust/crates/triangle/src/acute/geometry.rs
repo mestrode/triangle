@@ -1070,6 +1070,7 @@ pub(crate) fn min_distance_to_neighbor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{behavior_q, behavior_q_u};
 
     // -----------------------------------------------------------------
     // The stage-1 acute B tests: the acutepool capacities and resize
@@ -1080,31 +1081,6 @@ mod tests {
     // running the C oracle. The fixtures go through the landed
     // mesh-local layer exactly like the algorithm/algorithm/refine.rs tests.
     // -----------------------------------------------------------------
-
-    /// -q MINANGLE through behavior_update, exactly like algorithm/algorithm/refine.rs's
-    /// fixture helper; the goodangle the angle gates read.
-    fn behavior_q(minangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.update_derived_fields();
-        b
-    }
-
-    /// -q MINANGLE -u MAXANGLE (the aCute upper bound): the goodangle
-    /// and maxgoodangle pair the testTriangleAngle gate reads.
-    fn behavior_q_u(minangle: f64, maxangle: f64) -> Behavior {
-        let mut b = Behavior {
-            quality: true,
-            ..Behavior::default_form()
-        };
-        b.minangle = minangle;
-        b.maxangle = maxangle;
-        b.update_derived_fields();
-        b
-    }
 
     /// mesh_dim 2 like every stage-1 fixture; no extras.
     fn mesh(b: &Behavior) -> Mesh {

@@ -2144,24 +2144,7 @@ pub(crate) fn delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crate::error::
 mod tests {
     use super::*;
     use crate::algorithm::transform::{insert_vertex, InsertVertexResult};
-
-    /// A hand-built Behavior exactly like the landed modules' test
-    /// helpers: plain or poly, everything else the defaults (the dwyer
-    /// alternation is the default "on").
-    fn behavior(poly: bool) -> Behavior {
-        Behavior {
-            poly,
-            usesegments: poly,
-            ..Behavior::default_form()
-        }
-    }
-
-    fn behavior_dwyer_off() -> Behavior {
-        Behavior {
-            dwyer: false,
-            ..behavior(false)
-        }
-    }
+    use crate::fixtures::{behavior_dwyer_off, behavior_poly as behavior};
 
     /// A mesh whose input vertices are hand-built live vertex rows in
     /// the given order (pool ids 1..=n, like every input path).
