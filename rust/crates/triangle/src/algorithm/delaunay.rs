@@ -65,16 +65,10 @@
 //!   where C's `return hulledges` (triangle.c:5448) continues the
 //!   value flow, so hullsize and every success-path observable stay
 //!   1:1 (D8's rung-2 resolution).
-//! - Mesh::hyperbolacount/circletopcount and Mesh::xminextreme arrive
-//!   with part 2 as landed fields (incremented exactly at C's sites;
-//!   xminextreme written by the transfernodes row, io/arrays.rs, which
-//!   lands later; the zero superset until then is D11).
-//!
-//! Stage-1 note: the consumers of this module are reachable only through
-//! the api.rs entry points, which stay scaffolded until algorithm/segments.rs
-//! lands; the blanket below silences that ahead-of-use dead_code and is
-//! removed when the scaffolding is consumed.
-#![allow(dead_code)]
+//! - Mesh::hyperbolacount/circletopcount and Mesh::xminextreme are
+//!   landed fields (incremented exactly at C's sites; xminextreme
+//!   written by the transfernodes row, io/arrays.rs; the
+//!   zero-initialization superset of C's read-before-write is D11).
 
 use crate::algorithm::transform::{flip, insert_vertex, InsertVertexResult};
 use crate::mesh::handles::{decode, encode, Otri, DUMMY_TRI, NULL_ROW};
@@ -888,11 +882,11 @@ pub(crate) fn divconq_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oom> {
     // try_reserve + Oom (D8/D11: no process exit, no manual free).
     let mut sortarray: Vec<u32> = Vec::new();
     sortarray
-        .try_reserve_exact(m.invertices as usize)
+        .try_reserve_exact(m.input.invertices as usize)
         .map_err(|_| Oom)?;
     // C: traversalinit(&m->vertices) (the pool traversal cursor).
     let mut tr = m.vertices.traversal();
-    for _ in 0..m.invertices as usize {
+    for _ in 0..m.input.invertices as usize {
         let v = m.traverse_vertex(&mut tr);
         sortarray.push(v.unwrap_or(NULL_ROW));
     }
@@ -900,7 +894,7 @@ pub(crate) fn divconq_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oom> {
     vertex_sort(m, &mut sortarray);
     // Discard duplicate vertices, which can really mess up the algorithm.
     let mut i: usize = 0;
-    for j in 1..m.invertices as usize {
+    for j in 1..m.input.invertices as usize {
         if m.vx_x(sortarray[i]) == m.vx_x(sortarray[j])
             && m.vx_y(sortarray[i]) == m.vx_y(sortarray[j])
         {
@@ -908,7 +902,7 @@ pub(crate) fn divconq_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oom> {
             // (not compiled in the pinned oracle build); the accounting
             // below is C's regardless.
             m.vx_set_type(sortarray[j], UNDEAD_VERTEX);
-            m.undeads += 1;
+            m.sizes.undeads += 1;
         } else {
             i += 1;
             sortarray[i] = sortarray[j];
@@ -960,9 +954,9 @@ pub(crate) fn divconq_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oom> {
 /// out-of-pool INFVERTEX ids (mesh/mesh/slots.rs; see the deviation register).
 pub(crate) fn bounding_box(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
     // Find the width (or height, whichever is larger) of the triangulation.
-    let mut width = m.xmax - m.xmin;
-    if m.ymax - m.ymin > width {
-        width = m.ymax - m.ymin;
+    let mut width = m.bounds.xmax - m.bounds.xmin;
+    if m.bounds.ymax - m.bounds.ymin > width {
+        width = m.bounds.ymax - m.bounds.ymin;
     }
     if width == 0.0 {
         width = 1.0;
@@ -971,21 +965,21 @@ pub(crate) fn bounding_box(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
     // C: three trimalloc(m->vertices.itembytes) rows outside the vertex
     // pool; the port's D12 mirror: reserved ids + the owned store, written
     // through the chokepoint.
-    m.infvertex1 = INF_VERTEX_1;
-    m.infvertex2 = INF_VERTEX_2;
-    m.infvertex3 = INF_VERTEX_3;
-    m.set_vx_x(m.infvertex1, m.xmin - 50.0 * width);
-    m.set_vx_y(m.infvertex1, m.ymin - 40.0 * width);
-    m.set_vx_x(m.infvertex2, m.xmax + 50.0 * width);
-    m.set_vx_y(m.infvertex2, m.ymin - 40.0 * width);
-    m.set_vx_x(m.infvertex3, 0.5 * (m.xmin + m.xmax));
-    m.set_vx_y(m.infvertex3, m.ymax + 60.0 * width);
+    m.infinite.infvertex1 = INF_VERTEX_1;
+    m.infinite.infvertex2 = INF_VERTEX_2;
+    m.infinite.infvertex3 = INF_VERTEX_3;
+    m.set_vx_x(m.infinite.infvertex1, m.bounds.xmin - 50.0 * width);
+    m.set_vx_y(m.infinite.infvertex1, m.bounds.ymin - 40.0 * width);
+    m.set_vx_x(m.infinite.infvertex2, m.bounds.xmax + 50.0 * width);
+    m.set_vx_y(m.infinite.infvertex2, m.bounds.ymin - 40.0 * width);
+    m.set_vx_x(m.infinite.infvertex3, 0.5 * (m.bounds.xmin + m.bounds.xmax));
+    m.set_vx_y(m.infinite.infvertex3, m.bounds.ymax + 60.0 * width);
 
     // Create the bounding box.
     let inftri = m.make_triangle(b.usesegments, b.vararea)?;
-    m.set_org(inftri, m.infvertex1);
-    m.set_dest(inftri, m.infvertex2);
-    m.set_apex(inftri, m.infvertex3);
+    m.set_org(inftri, m.infinite.infvertex1);
+    m.set_dest(inftri, m.infinite.infvertex2);
+    m.set_apex(inftri, m.infinite.infvertex3);
     // Link dummytri to the bounding box so we can always find an
     //   edge to begin searching (point location) from.
     // C: m->dummytri[0] = (triangle) inftri.tri (the raw pointer carries
@@ -1090,9 +1084,9 @@ pub(crate) fn remove_box(m: &mut Mesh, b: &Behavior) -> i64 {
     m.set_vx_y(INF_VERTEX_2, 0.0);
     m.set_vx_x(INF_VERTEX_3, 0.0);
     m.set_vx_y(INF_VERTEX_3, 0.0);
-    m.infvertex1 = NULL_ROW;
-    m.infvertex2 = NULL_ROW;
-    m.infvertex3 = NULL_ROW;
+    m.infinite.infvertex1 = NULL_ROW;
+    m.infinite.infvertex2 = NULL_ROW;
+    m.infinite.infvertex3 = NULL_ROW;
 
     hullsize
 }
@@ -1132,7 +1126,7 @@ pub(crate) fn incremental_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oo
         {
             // C: setvertextype(vertexloop, UNDEADVERTEX); m->undeads++.
             m.vx_set_type(vertexloop, UNDEAD_VERTEX);
-            m.undeads += 1;
+            m.sizes.undeads += 1;
         }
     }
     // Remove the bounding box.
@@ -1151,7 +1145,7 @@ pub(crate) fn incremental_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, Oo
 /// zero cell.)
 #[derive(Clone)]
 pub(crate) struct Event {
-    /// C xkey: the secondary heap key (a site's x, m.xminextreme for
+    /// C xkey: the secondary heap key (a site's x, m.bounds.xminextreme for
     /// circle events).
     pub(crate) xkey: f64,
     /// C ykey: the primary heap key (a site's y, the circle top for
@@ -1338,7 +1332,7 @@ pub(crate) fn event_heap_delete(
 #[allow(clippy::type_complexity)] // C's three out-params (heap, events,
                                   // freeevents) ride one tuple exactly as the C signature hands them over
 pub(crate) fn create_event_heap(m: &Mesh) -> Result<(Vec<u32>, Vec<Event>, Option<u32>), Oom> {
-    let maxevents = (3 * m.invertices) / 2;
+    let maxevents = (3 * m.input.invertices) / 2;
     // C: *eventheap = trimalloc(maxevents * sizeof(struct event *));
     let mut eventheap: Vec<u32> = Vec::new();
     eventheap
@@ -1361,7 +1355,7 @@ pub(crate) fn create_event_heap(m: &Mesh) -> Result<(Vec<u32>, Vec<Event>, Optio
     );
     // C: traversalinit(&m->vertices) then one vertextraverse per site.
     let mut tr = m.vertices.traversal();
-    for i in 0..m.invertices as usize {
+    for i in 0..m.input.invertices as usize {
         let thisvertex = m.traverse_vertex(&mut tr).unwrap_or(NULL_ROW);
         events[i].eventptr = EventPtr::Vertex(thisvertex);
         events[i].xkey = m.vx_x(thisvertex);
@@ -1371,7 +1365,7 @@ pub(crate) fn create_event_heap(m: &Mesh) -> Result<(Vec<u32>, Vec<Event>, Optio
     // C: *freeevents = NULL; then thread the spare cells high to low, so
     // the head ends at events[m->invertices] exactly like C.
     let mut freeevents: Option<u32> = None;
-    for i in (m.invertices as usize..maxevents as usize).rev() {
+    for i in (m.input.invertices as usize..maxevents as usize).rev() {
         events[i].eventptr = EventPtr::Free(freeevents);
         freeevents = Some(i as u32);
     }
@@ -1386,7 +1380,7 @@ pub(crate) fn create_event_heap(m: &Mesh) -> Result<(Vec<u32>, Vec<Event>, Optio
 /// newsite[0] and newsite[1]). hyperbolacount increments first, on
 /// every call, exactly like C.
 pub(crate) fn right_of_hyperbola(m: &mut Mesh, fronttri: &Otri, newsite: (f64, f64)) -> bool {
-    m.hyperbolacount += 1;
+    m.tallies.hyperbolacount += 1;
 
     let leftvertex = m.dest(*fronttri);
     let rightvertex = m.apex(*fronttri);
@@ -1418,7 +1412,7 @@ pub(crate) fn right_of_hyperbola(m: &mut Mesh, fronttri: &Otri, newsite: (f64, f
 /// exactly like C's, one predicate call counted at the C call site, not
 /// here). circletopcount increments first, on every call.
 pub(crate) fn circle_top(m: &mut Mesh, pa: u32, pb: u32, pc: u32, ccwabc: f64) -> f64 {
-    m.circletopcount += 1;
+    m.tallies.circletopcount += 1;
 
     let pax = m.vx_x(pa);
     let pay = m.vx_y(pa);
@@ -1770,7 +1764,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
     let mut fliptri: Otri;
     let mut searchtri = bottommost;
     let mut inserttri: Otri;
-    let mut heapsize: i32 = m.invertices;
+    let mut heapsize: i32 = m.input.invertices;
 
     // C: maketriangle(m, b, &lefttri); maketriangle(m, b, &righttri);
     //    bond(lefttri, righttri); lnextself(lefttri); lprevself(righttri);
@@ -1830,7 +1824,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
             // C's _DEBUG duplicate warning is compiled out; the accounting
             // stays (triangle.c:5273-5274).
             m.vx_set_type(secondvertex, UNDEAD_VERTEX);
-            m.undeads += 1;
+            m.sizes.undeads += 1;
         }
         if !((m.vx_x(firstvertex) == m.vx_x(secondvertex))
             && (m.vx_y(firstvertex) == m.vx_y(secondvertex)))
@@ -1853,7 +1847,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
         event_heap_delete(&mut eventheap[..], heapsize, 0, &mut events[..]);
         heapsize -= 1;
         let mut check4events = true;
-        if events[nextevent as usize].xkey < m.xmin {
+        if events[nextevent as usize].xkey < m.bounds.xmin {
             // A circle event: the front concavity under fliptri's edge
             // flips away.
             let eventptr_word = match events[nextevent as usize].eventptr {
@@ -1928,7 +1922,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
                 // C's _DEBUG duplicate warning is compiled out; the
                 // accounting stays (triangle.c:5323-5325).
                 m.vx_set_type(nextvertex, UNDEAD_VERTEX);
-                m.undeads += 1;
+                m.sizes.undeads += 1;
                 check4events = false;
             } else {
                 lastvertex = nextvertex;
@@ -2035,7 +2029,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
                     EventPtr::Free(next) => next,
                     _ => None,
                 };
-                events[newevent as usize].xkey = m.xminextreme;
+                events[newevent as usize].xkey = m.bounds.xminextreme;
                 events[newevent as usize].ykey =
                     circle_top(m, leftvertex, midvertex, rightvertex, lefttest);
                 // C: newevent->eventptr = (VOID *) encode(lefttri).
@@ -2070,7 +2064,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
                     EventPtr::Free(next) => next,
                     _ => None,
                 };
-                events[newevent as usize].xkey = m.xminextreme;
+                events[newevent as usize].xkey = m.bounds.xminextreme;
                 events[newevent as usize].ykey =
                     circle_top(m, leftvertex, midvertex, rightvertex, righttest);
                 events[newevent as usize].eventptr = EventPtr::Triangle(encode(farrighttri));
@@ -2104,7 +2098,7 @@ pub(crate) fn sweepline_delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crat
 /// the long channel exactly where C's value flow continues).
 pub(crate) fn delaunay(m: &mut Mesh, b: &Behavior) -> Result<i64, crate::error::Error> {
     // C: m->eextras = 0; initializetrisubpools(m, b).
-    m.eextras = 0;
+    m.input.eextras = 0;
     m.init_tri_and_subseg_pools(
         b.order,
         b.usesegments,
@@ -2404,7 +2398,7 @@ mod tests {
         let b = behavior(false);
         let hullsize = divconq_delaunay(&mut m, &b).expect("oom");
         assert_eq!(hullsize, 4);
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
         // 6 allocated rows (4 bounding + 2 real), the ghosts consumed
         let (hull_edges, live, counted) = end_state_checks(&m);
         assert_eq!((hull_edges, live, counted), (4, 2, 2));
@@ -2460,7 +2454,7 @@ mod tests {
         let b = behavior(false);
         let hullsize = divconq_delaunay(&mut m, &b).expect("oom");
         assert_eq!(hullsize, 3);
-        assert_eq!(m.undeads, 1);
+        assert_eq!(m.sizes.undeads, 1);
         assert_eq!(m.vx_type(1), UNDEAD_VERTEX, "the discarded duplicate");
         let (_, live, _) = end_state_checks(&m);
         assert_eq!(live, 1);
@@ -2581,10 +2575,10 @@ mod tests {
         let mut m = mesh_with(&pts, false);
         // the bounds are transfernodes' (io/arrays.rs, not landed); the
         // test sets them exactly as that row will
-        m.xmin = 0.0;
-        m.xmax = 1.0;
-        m.ymin = 0.0;
-        m.ymax = 1.0;
+        m.bounds.xmin = 0.0;
+        m.bounds.xmax = 1.0;
+        m.bounds.ymin = 0.0;
+        m.bounds.ymax = 1.0;
         let b = behavior(false);
         let before = m.triangles.live_count();
         bounding_box(&mut m, &b).expect("oom");
@@ -2593,12 +2587,12 @@ mod tests {
         // the D12 out-of-pool vertices: no vertex row allocated, all three
         // readable through the chokepoint with the exact C coordinates
         assert_eq!(m.vertices.high_water() as usize, pts.len());
-        assert_eq!(m.infvertex1, INF_VERTEX_1);
-        assert_eq!(m.infvertex2, INF_VERTEX_2);
-        assert_eq!(m.infvertex3, INF_VERTEX_3);
-        assert_eq!(coords(&m, m.infvertex1), (0.0 - 50.0, 0.0 - 40.0));
-        assert_eq!(coords(&m, m.infvertex2), (1.0 + 50.0, 0.0 - 40.0));
-        assert_eq!(coords(&m, m.infvertex3), (0.5, 1.0 + 60.0));
+        assert_eq!(m.infinite.infvertex1, INF_VERTEX_1);
+        assert_eq!(m.infinite.infvertex2, INF_VERTEX_2);
+        assert_eq!(m.infinite.infvertex3, INF_VERTEX_3);
+        assert_eq!(coords(&m, m.infinite.infvertex1), (0.0 - 50.0, 0.0 - 40.0));
+        assert_eq!(coords(&m, m.infinite.infvertex2), (1.0 + 50.0, 0.0 - 40.0));
+        assert_eq!(coords(&m, m.infinite.infvertex3), (0.5, 1.0 + 60.0));
         // dummytri[0] points at the box with orientation zero
         assert_eq!(
             m.tri_neighbor_word(DUMMY_TRI, 0),
@@ -2619,12 +2613,12 @@ mod tests {
                 .expect("insert");
             if result == InsertVertexResult::DuplicateVertex {
                 m.vx_set_type(v, UNDEAD_VERTEX);
-                m.undeads += 1;
+                m.sizes.undeads += 1;
             }
             inserted += 1;
         }
         assert_eq!(inserted, 4);
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
         // 2n + 1 for a fully interior insertion sequence
         assert_eq!(m.triangles.live_count(), 9);
         assert_eq!(m.triangles.high_water(), 9);
@@ -2635,9 +2629,9 @@ mod tests {
         // maxitems never drops on dealloc (C's semantic)
         assert_eq!(m.triangles.high_water(), 9);
         // the D12 store is reset like the trifree'd C rows
-        assert_eq!(m.infvertex1, NULL_ROW);
-        assert_eq!(m.infvertex2, NULL_ROW);
-        assert_eq!(m.infvertex3, NULL_ROW);
+        assert_eq!(m.infinite.infvertex1, NULL_ROW);
+        assert_eq!(m.infinite.infvertex2, NULL_ROW);
+        assert_eq!(m.infinite.infvertex3, NULL_ROW);
         assert_eq!(coords(&m, INF_VERTEX_1), (0.0, 0.0));
         assert_eq!(coords(&m, INF_VERTEX_2), (0.0, 0.0));
         assert_eq!(coords(&m, INF_VERTEX_3), (0.0, 0.0));
@@ -2655,8 +2649,8 @@ mod tests {
     // =====================================================================
 
     /// transfernodes' bounds role (triangle.c:7753-7754, the ioarrays
-    /// row, not landed): the input bounds and xminextreme exactly as
-    /// that row will write them.
+    /// row, io/arrays.rs): the input bounds and xminextreme exactly as
+    /// that row writes them.
     fn set_bounds(m: &mut Mesh, pts: &[(f64, f64)]) {
         let mut xmin = f64::INFINITY;
         let mut xmax = f64::NEG_INFINITY;
@@ -2668,11 +2662,11 @@ mod tests {
             ymin = ymin.min(y);
             ymax = ymax.max(y);
         }
-        m.xmin = xmin;
-        m.xmax = xmax;
-        m.ymin = ymin;
-        m.ymax = ymax;
-        m.xminextreme = 10.0 * xmin - 9.0 * xmax;
+        m.bounds.xmin = xmin;
+        m.bounds.xmax = xmax;
+        m.bounds.ymin = ymin;
+        m.bounds.ymax = ymax;
+        m.bounds.xminextreme = 10.0 * xmin - 9.0 * xmax;
     }
 
     /// A fresh splaynode carrying keyedge/keydest like splayinsert
@@ -2719,7 +2713,7 @@ mod tests {
         assert_eq!((hull_edges, live, counted), (4, 2, 2));
         // 2n + 1 triangle rows through the bounding-box insertion pass
         assert_eq!(m.triangles.high_water(), 9);
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
         for v in 1..=4u32 {
             assert_eq!(m.vx_mark(v), 1);
         }
@@ -2738,7 +2732,7 @@ mod tests {
         let (hull_edges, live, counted) = end_state_checks(&m);
         assert_eq!((hull_edges, live, counted), (5, 3, 3));
         assert_eq!(m.triangles.high_water(), 11);
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
 
         // a duplicate mid-sequence: DUPLICATEVERTEX accounting at the C
         // site (triangle.c:4779-4780), one less insertion row high-water
@@ -2747,7 +2741,7 @@ mod tests {
         set_bounds(&mut m2, &pts2);
         let hullsize2 = incremental_delaunay(&mut m2, &b).expect("oom");
         assert_eq!(hullsize2, 3);
-        assert_eq!(m2.undeads, 1);
+        assert_eq!(m2.sizes.undeads, 1);
         assert_eq!(m2.vx_type(2), UNDEAD_VERTEX, "the discarded duplicate");
         let (hull_edges2, live2, _) = end_state_checks(&m2);
         assert_eq!((hull_edges2, live2), (3, 1));
@@ -2907,7 +2901,7 @@ mod tests {
         m.set_apex(t, 7);
         assert!(!right_of_hyperbola(&mut m, &front, (0.5, 0.0)));
         // every call counted exactly at the C site
-        assert_eq!(m.hyperbolacount, 4);
+        assert_eq!(m.tallies.hyperbolacount, 4);
     }
 
     #[test]
@@ -2966,8 +2960,8 @@ mod tests {
         );
         assert_eq!(ccw, 10.0);
         assert_eq!(circle_top(&mut m, 1, 7, 8, ccw), 2.5);
-        assert_eq!(m.circletopcount, 4);
-        assert_eq!(m.counterclockcount, 4);
+        assert_eq!(m.tallies.circletopcount, 4);
+        assert_eq!(m.tallies.counterclockcount, 4);
     }
 
     #[test]
@@ -3047,7 +3041,7 @@ mod tests {
         };
         assert_eq!(splay(&mut m, NULL_ROW, (5.0, 1.0), &mut st), NULL_ROW);
         assert_eq!(st.tri, NULL_ROW);
-        assert_eq!(m.hyperbolacount, 0);
+        assert_eq!(m.tallies.hyperbolacount, 0);
 
         // a single matching node: no rotation, the keyedge answers
         let (mut m, t) = splay_key_mesh();
@@ -3058,7 +3052,7 @@ mod tests {
         let r = fresh_snode(&mut m, key, 1);
         assert_eq!(splay(&mut m, r, (5.0, 1.0), &mut st), r);
         assert_eq!(st, key);
-        assert_eq!(m.hyperbolacount, 1);
+        assert_eq!(m.tallies.hyperbolacount, 1);
         assert_eq!(m.splaynodes.live_count(), 1);
 
         // a right child with the same fate: the classic rotation hoists
@@ -3075,7 +3069,7 @@ mod tests {
         assert_eq!(m.splay_left_child(c), r, "the child took its parent");
         assert_eq!(m.splay_right_child(r), NULL_ROW);
         assert_eq!(st, key);
-        assert_eq!(m.hyperbolacount, 2, "root and child tests only");
+        assert_eq!(m.tallies.hyperbolacount, 2, "root and child tests only");
 
         // a keydest mismatch at a leaf: both subtree splays are null,
         // the node dies (triangle.c:5105), nothing survives
@@ -3176,7 +3170,7 @@ mod tests {
             (m.splay_left_child(n), m.splay_right_child(n)),
             (NULL_ROW, NULL_ROW)
         );
-        assert_eq!(m.hyperbolacount, 0);
+        assert_eq!(m.tallies.hyperbolacount, 0);
 
         // right of the root (triangle.c:5145-5148): the root becomes
         // the left child, the root's right child crosses over
@@ -3202,7 +3196,7 @@ mod tests {
         assert_eq!(m.splay_left_child(n), r);
         assert_eq!(m.splay_right_child(n), NULL_ROW);
         assert_eq!(m.splay_right_child(r), NULL_ROW);
-        assert_eq!(m.hyperbolacount, 1);
+        assert_eq!(m.tallies.hyperbolacount, 1);
 
         // left of the root (triangle.c:5149-5152): the mirror
         let (mut m, t) = splay_key_mesh();
@@ -3227,7 +3221,7 @@ mod tests {
         assert_eq!(m.splay_right_child(n), r);
         assert_eq!(m.splay_left_child(n), NULL_ROW);
         assert_eq!(m.splay_left_child(r), NULL_ROW);
-        assert_eq!(m.hyperbolacount, 1);
+        assert_eq!(m.tallies.hyperbolacount, 1);
     }
 
     #[test]
@@ -3260,8 +3254,8 @@ mod tests {
                 (m.splay_left_child(n), m.splay_right_child(n)),
                 (NULL_ROW, NULL_ROW)
             );
-            assert_eq!(m.counterclockcount, 1);
-            assert_eq!(m.hyperbolacount, 0);
+            assert_eq!(m.tallies.counterclockcount, 1);
+            assert_eq!(m.tallies.hyperbolacount, 0);
         }
         {
             // right of the root: the splay touches the root's edge once
@@ -3288,8 +3282,8 @@ mod tests {
             assert_eq!(m.splay_left_child(n), r, "right of the root");
             assert_eq!(m.splay_right_child(n), NULL_ROW);
             assert_eq!(m.splay_right_child(r), NULL_ROW);
-            assert_eq!(m.counterclockcount, 1);
-            assert_eq!(m.hyperbolacount, 2);
+            assert_eq!(m.tallies.counterclockcount, 1);
+            assert_eq!(m.tallies.hyperbolacount, 2);
         }
         {
             // pa (-2,1), pb (-4,1), pc (0,0): searchpoint.x = -3, left
@@ -3316,8 +3310,8 @@ mod tests {
             assert_eq!(m.splay_right_child(n), r, "left of the root");
             assert_eq!(m.splay_left_child(n), NULL_ROW);
             assert_eq!(m.splay_left_child(r), NULL_ROW);
-            assert_eq!(m.counterclockcount, 1);
-            assert_eq!(m.hyperbolacount, 2);
+            assert_eq!(m.tallies.counterclockcount, 1);
+            assert_eq!(m.tallies.hyperbolacount, 2);
         }
     }
 
@@ -3367,7 +3361,7 @@ mod tests {
         assert!(!farright);
         // the three hyperbola tests: one front edge, one outer-space
         // edge, then the left-point rejection
-        assert_eq!(m.hyperbolacount, 3);
+        assert_eq!(m.tallies.hyperbolacount, 3);
     }
 
     #[test]
@@ -3382,8 +3376,8 @@ mod tests {
         assert_eq!((hull_edges, live, counted), (4, 2, 2));
         // the initial tube plus one front pair per remaining site
         assert_eq!(m.triangles.high_water(), 6);
-        assert_eq!(m.undeads, 0);
-        assert!(m.hyperbolacount > 0);
+        assert_eq!(m.sizes.undeads, 0);
+        assert!(m.tallies.hyperbolacount > 0);
         for v in 1..=4u32 {
             assert_eq!(m.vx_mark(v), 1);
         }
@@ -3395,8 +3389,8 @@ mod tests {
         set_bounds(&mut m2, &pts);
         let hullsize2 = sweepline_delaunay(&mut m2, &b).expect("oom");
         assert_eq!(hullsize, hullsize2);
-        assert_eq!(m.hyperbolacount, m2.hyperbolacount);
-        assert_eq!(m.circletopcount, m2.circletopcount);
+        assert_eq!(m.tallies.hyperbolacount, m2.tallies.hyperbolacount);
+        assert_eq!(m.tallies.circletopcount, m2.tallies.circletopcount);
         assert_eq!(m.triangles.high_water(), m2.triangles.high_water());
     }
 
@@ -3421,21 +3415,21 @@ mod tests {
         let (hull_edges, live, counted) = end_state_checks(&m);
         assert_eq!((hull_edges, live, counted), (8, 8, 8));
         assert_eq!(m.triangles.high_water(), 16);
-        assert_eq!(m.undeads, 0);
+        assert_eq!(m.sizes.undeads, 0);
         for (i, _) in pts.iter().enumerate() {
             let expected = if i == 4 { 0 } else { 1 };
             assert_eq!(m.vx_mark(i as u32 + 1), expected, "vertex {}", i + 1);
         }
         assert_locally_delaunay(&mut m, &b);
-        assert!(m.hyperbolacount > 0);
+        assert!(m.tallies.hyperbolacount > 0);
 
         let mut m2 = mesh_with(&pts, false);
         set_bounds(&mut m2, &pts);
         let hullsize2 = sweepline_delaunay(&mut m2, &b).expect("oom");
         assert_eq!(hullsize, hullsize2);
-        assert_eq!(m.hyperbolacount, m2.hyperbolacount);
-        assert_eq!(m.circletopcount, m2.circletopcount);
-        assert_eq!(m.undeads, m2.undeads);
+        assert_eq!(m.tallies.hyperbolacount, m2.tallies.hyperbolacount);
+        assert_eq!(m.tallies.circletopcount, m2.tallies.circletopcount);
+        assert_eq!(m.sizes.undeads, m2.sizes.undeads);
     }
 
     #[test]
@@ -3448,7 +3442,7 @@ mod tests {
         set_bounds(&mut m, &pts);
         let hullsize = sweepline_delaunay(&mut m, &b).expect("oom");
         assert_eq!(hullsize, 4, "the four distinct sites form the square");
-        assert_eq!(m.undeads, 1);
+        assert_eq!(m.sizes.undeads, 1);
         assert_eq!(m.vx_type(3), UNDEAD_VERTEX);
         let (hull_edges, live, _) = end_state_checks(&m);
         assert_eq!((hull_edges, live), (4, 2));
@@ -3464,7 +3458,7 @@ mod tests {
         assert!(
             matches!(err, crate::error::Error::Input(ref msg) if msg == "invalid input (TRI_INPUT)")
         );
-        assert_eq!(m2.undeads, 1);
+        assert_eq!(m2.sizes.undeads, 1);
         assert_eq!(m2.vx_type(2), UNDEAD_VERTEX);
         // via the dispatcher the value flows out as C's hullsize oddity:
         // the two tube rows are alive, so the hull "size" is TRI_INPUT
@@ -3488,7 +3482,7 @@ mod tests {
         let raw = sweepline_delaunay(&mut m4, &b).expect("oom");
         assert_eq!(raw, 2);
         assert_eq!(m4.triangles.live_count(), 0);
-        assert_eq!(m4.undeads, 1);
+        assert_eq!(m4.sizes.undeads, 1);
         let mut m5 = mesh_with(&pts3, false);
         set_bounds(&mut m5, &pts3);
         assert_eq!(delaunay(&mut m5, &b_sw).expect("oom"), 0);
@@ -3508,7 +3502,7 @@ mod tests {
         set_bounds(&mut m, &square);
         assert_eq!(delaunay(&mut m, &b_inc).expect("oom"), 4);
         assert_eq!(m.triangles.high_water(), 9);
-        assert_eq!(m.hyperbolacount, 0);
+        assert_eq!(m.tallies.hyperbolacount, 0);
         let (hull_edges, live, _) = end_state_checks(&m);
         assert_eq!((hull_edges, live), (4, 2));
 
@@ -3520,7 +3514,7 @@ mod tests {
         let mut m2 = mesh_with(&square, false);
         set_bounds(&mut m2, &square);
         assert_eq!(delaunay(&mut m2, &b_sw).expect("oom"), 4);
-        assert!(m2.hyperbolacount > 0);
+        assert!(m2.tallies.hyperbolacount > 0);
 
         // both flags: the C if-order picks incremental
         let b_both = Behavior {
@@ -3532,14 +3526,14 @@ mod tests {
         set_bounds(&mut m3, &square);
         assert_eq!(delaunay(&mut m3, &b_both).expect("oom"), 4);
         assert_eq!(m3.triangles.high_water(), 9);
-        assert_eq!(m3.hyperbolacount, 0);
+        assert_eq!(m3.tallies.hyperbolacount, 0);
 
         // neither flag: divide-and-conquer, the default
         let b_d = behavior(false);
         let mut m4 = mesh_with(&pentagon, false);
         assert_eq!(delaunay(&mut m4, &b_d).expect("oom"), 5);
-        assert_eq!(m4.hyperbolacount, 0);
-        assert_eq!(m4.undeads, 0);
+        assert_eq!(m4.tallies.hyperbolacount, 0);
+        assert_eq!(m4.sizes.undeads, 0);
 
         // the dispatcher zeroes eextras before sizing the triangle rows
         // (triangle.c:5433): a 3-extras mesh re-densifies to 6 words
@@ -3549,11 +3543,11 @@ mod tests {
             m5.set_vx_x(v, x);
             m5.set_vx_y(v, y);
         }
-        assert_eq!(m5.eextras, 3);
+        assert_eq!(m5.input.eextras, 3);
         assert_eq!(m5.triangles.stride(), 9);
         set_bounds(&mut m5, &pentagon);
         assert_eq!(delaunay(&mut m5, &b_d).expect("oom"), 5);
-        assert_eq!(m5.eextras, 0);
+        assert_eq!(m5.input.eextras, 0);
         assert_eq!(m5.triangles.stride(), 6);
 
         // the collinear input through any method leaves no triangles

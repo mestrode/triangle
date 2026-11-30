@@ -59,6 +59,18 @@ _Avoid_: wrapper script, argument compatibility set
 The numbering + marshalling + serialization of the six mesh-bound artifacts as one phase (ADR 0005's phase (e)), owned by io/marshal.rs behind one record seam per artifact.
 _Avoid_: writer bundle, I/O layer
 
+**Intake**:
+The parse-and-convert phase turning the four interchange files (.node/.poly/.ele/.area) into MeshInput behind one seam, owned by io/intake.rs; the readers of api.rs are filename adapters over it, and the public read_*_from sink forms sit above the same seam (ADR 0008).
+_Avoid_: read layer, input loader
+
+**RefCell bridge**:
+The serial-era interior-mutability seam of the Mesh facade (D15): core and behavior behind RefCell, disciplined by api.rs's private access interface (three functions, one per borrow pattern); reentrancy through the public surface panics at the borrow by design; ADR 0005's Send + Sync rework supersedes it behind the same interface.
+_Avoid_: thread bridge, lock layer
+
+**State seam**:
+The seven plain data sub-structs of Mesh grouping its scalar fields by MT discipline (ADR 0007): input (InputShape), bounds (Bounds), tallies (PredTallies), sizes (SizeAccounting), phase (PhaseFlags), search (SearchState), infinite (InfiniteVertices); the four flat fields (steinerleft, randomseed, lastflip, acute_mem) keep their own MT rulings; MT swaps shard/atomic interiors behind these group boundaries without further relocation.
+_Avoid_: state bag, field groups, context struct
+
 ## Data model
 
 **Packed handle**:

@@ -469,10 +469,10 @@ mod tests {
         // Mesh bounds (file_write_eps reads them; the fixture does
         // not triangulate, so they are set here like transfernodes
         // would).
-        m.xmin = 0.0;
-        m.ymin = 0.0;
-        m.xmax = 1.0;
-        m.ymax = 1.0;
+        m.bounds.xmin = 0.0;
+        m.bounds.ymin = 0.0;
+        m.bounds.xmax = 1.0;
+        m.bounds.ymax = 1.0;
         let mut out: Vec<u8> = Vec::new();
         crate::io::marshal::file_write_eps(&mut m, &b, &mut out).expect("eps");
         assert_eq!(

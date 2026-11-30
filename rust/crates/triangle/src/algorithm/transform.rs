@@ -24,12 +24,6 @@
 //!
 //! C vertex pointers mirror to vertex row ids (D1); pool storage is touched
 //! only through mesh/mesh/slots.rs; OOM routes through the landed pool bridge.
-//!
-//! Stage-1 note: consumers are algorithm/algorithm/delaunay.rs/algorithm/segments.rs/algorithm/algorithm/refine.rs/algorithm/algorithm/quality.rs
-//! and the api.rs entry points; api.rs wiring and algorithm/algorithm/quality.rs have landed,
-//! the remaining ioarrays/refine consumers carry their own notes; the
-//! blanket below silences ahead-of-use dead_code until they land.
-#![allow(dead_code)]
 
 use crate::algorithm::locate::{locate, precise_locate, LocateResult};
 use crate::algorithm::quality::{check_seg_for_encroachment, in_lens, test_triangle};
@@ -53,8 +47,9 @@ use crate::predicates::{counterclockwise, incircle};
 pub(crate) enum InsertVertexResult {
     /// C SUCCESSFULVERTEX.
     SuccessfulVertex = 0,
-    /// C ENCROACHINGVERTEX (unreachable until the algorithm/algorithm/quality.rs rows land;
-    /// see the module doc).
+    /// C ENCROACHINGVERTEX (set by insertvertex's triflaws branch;
+    /// read by the quality rows, algorithm/quality.rs and
+    /// algorithm/refine.rs).
     EncroachingVertex = 1,
     /// C VIOLATINGVERTEX.
     ViolatingVertex = 2,
@@ -152,7 +147,7 @@ pub(crate) fn flip(m: &mut Mesh, _b: &Behavior, flipedge: Otri) {
     m.bond(botright, toprcasing);
     m.bond(topright, toplcasing);
 
-    if m.checksegments {
+    if m.phase.checksegments {
         // Check for subsegments and rebond them to the quadrilateral.
         let toplsubseg = m.tri_subseg(topleft);
         let botlsubseg = m.tri_subseg(botleft);
@@ -219,7 +214,7 @@ pub(crate) fn unflip(m: &mut Mesh, _b: &Behavior, flipedge: Otri) {
     m.bond(botright, botlcasing);
     m.bond(topright, botrcasing);
 
-    if m.checksegments {
+    if m.phase.checksegments {
         // Check for subsegments and rebond them to the quadrilateral.
         let toplsubseg = m.tri_subseg(topleft);
         let botlsubseg = m.tri_subseg(botleft);
@@ -325,12 +320,12 @@ pub(crate) fn insert_vertex(
         // There's already a vertex there.  Return in 'searchtri' a triangle
         //   whose origin is the existing vertex.
         *searchtri = horiz;
-        m.recenttri = Some(horiz);
+        m.search.recenttri = Some(horiz);
         return Ok(InsertVertexResult::DuplicateVertex);
     }
     if intersect == LocateResult::OnEdge || intersect == LocateResult::Outside {
         // The vertex falls on an edge or boundary.
-        if m.checksegments && splitseg.is_none() {
+        if m.phase.checksegments && splitseg.is_none() {
             // Check whether the vertex falls on a subsegment.
             let brokensubseg = m.tri_subseg(horiz);
             if brokensubseg.ss != DUMMY_SUB {
@@ -354,7 +349,7 @@ pub(crate) fn insert_vertex(
                 // Return a handle whose primary edge contains the vertex,
                 //   which has not been inserted.
                 *searchtri = horiz;
-                m.recenttri = Some(horiz);
+                m.search.recenttri = Some(horiz);
                 return Ok(InsertVertexResult::ViolatingVertex);
             }
         }
@@ -374,7 +369,7 @@ pub(crate) fn insert_vertex(
             newtopright = Some(m.make_triangle(b.usesegments, b.vararea)?);
         } else {
             // Splitting a boundary edge increases the number of boundary edges.
-            m.hullsize += 1;
+            m.sizes.hullsize += 1;
             // (C leaves toprcasing uninitialized here; the value is never read
             //   on the boundary path. The sentinel row is the deterministic
             //   placeholder.)
@@ -395,14 +390,21 @@ pub(crate) fn insert_vertex(
         m.set_org(horiz, newvertex);
 
         // Interpolate attributes of new vertex.
-        if attribs && m.nextras > 0 {
+        if attribs && m.input.nextras > 0 {
             // TODO: vertex attribute interpolation
             //   The new vertex lies on the segment (rightvertex, leftvertex),
             //   so we could use line interpolation.
-            interpolate(m, newvertex, rightvertex, leftvertex, botvertex, m.nextras);
+            interpolate(
+                m,
+                newvertex,
+                rightvertex,
+                leftvertex,
+                botvertex,
+                m.input.nextras,
+            );
         }
 
-        for i in 0..m.eextras {
+        for i in 0..m.input.eextras {
             // Set the element attributes of a new triangle.
             m.set_tri_attribute(
                 newbotright.tri,
@@ -421,7 +423,7 @@ pub(crate) fn insert_vertex(
             m.set_dest(newtopright, topvertex);
             m.set_apex(newtopright, newvertex);
             m.set_org(topright, newvertex);
-            for i in 0..m.eextras {
+            for i in 0..m.input.eextras {
                 // Set the element attributes of another new triangle.
                 m.set_tri_attribute(
                     newtopright.tri,
@@ -437,7 +439,7 @@ pub(crate) fn insert_vertex(
 
         // There may be subsegments that need to be bonded
         //   to the new triangle(s).
-        if m.checksegments {
+        if m.phase.checksegments {
             let botrsubseg = m.tri_subseg(botright);
             if botrsubseg.ss != DUMMY_SUB {
                 m.dissolve_tri_subseg(botright);
@@ -489,7 +491,7 @@ pub(crate) fn insert_vertex(
             }
         }
 
-        if m.checkquality {
+        if m.phase.checkquality {
             m.flip_restart();
             let row = m.flip_alloc()?;
             m.set_flip_flipped_tri(row, encode(horiz));
@@ -515,8 +517,15 @@ pub(crate) fn insert_vertex(
         let botvertex = m.apex(horiz);
 
         // Interpolate attributes of new vertex.
-        if attribs && m.nextras > 0 {
-            interpolate(m, newvertex, rightvertex, leftvertex, botvertex, m.nextras);
+        if attribs && m.input.nextras > 0 {
+            interpolate(
+                m,
+                newvertex,
+                rightvertex,
+                leftvertex,
+                botvertex,
+                m.input.nextras,
+            );
         }
 
         m.set_org(newbotleft, leftvertex);
@@ -526,7 +535,7 @@ pub(crate) fn insert_vertex(
         m.set_dest(newbotright, rightvertex);
         m.set_apex(newbotright, newvertex);
         m.set_apex(horiz, newvertex);
-        for i in 0..m.eextras {
+        for i in 0..m.input.eextras {
             // Set the element attributes of the new triangles.
             let attrib = m.tri_attribute(horiz.tri, i as usize);
             m.set_tri_attribute(newbotleft.tri, i as usize, attrib);
@@ -541,7 +550,7 @@ pub(crate) fn insert_vertex(
 
         // There may be subsegments that need to be bonded
         //   to the new triangles.
-        if m.checksegments {
+        if m.phase.checksegments {
             let botlsubseg = m.tri_subseg(botleft);
             if botlsubseg.ss != DUMMY_SUB {
                 m.dissolve_tri_subseg(botleft);
@@ -565,7 +574,7 @@ pub(crate) fn insert_vertex(
         newbotright.lprev_self();
         m.bond(botright, newbotright);
 
-        if m.checkquality {
+        if m.phase.checkquality {
             m.flip_restart();
             let row = m.flip_alloc()?;
             m.set_flip_flipped_tri(row, encode(horiz));
@@ -594,13 +603,13 @@ pub(crate) fn insert_vertex(
     loop {
         circles += 1;
         if circles > 2 * m.triangles.live_count() as i64 {
-            m.cyclefail = true;
+            m.phase.cyclefail = true;
             return Ok(InsertVertexResult::SuccessfulVertex);
         }
         // By default, the edge will be flipped.
         let mut doflip = true;
 
-        if m.checksegments {
+        if m.phase.checksegments {
             // Check for a subsegment, which cannot be flipped.
             let checksubseg = m.tri_subseg(horiz);
             if checksubseg.ss != DUMMY_SUB {
@@ -641,9 +650,9 @@ pub(crate) fn insert_vertex(
                 //   of the triangular bounding box.  These vertices must be
                 //   treated as if they are infinitely distant, even though their
                 //   "coordinates" are not.
-                if leftvertex == m.infvertex1
-                    || leftvertex == m.infvertex2
-                    || leftvertex == m.infvertex3
+                if leftvertex == m.infinite.infvertex1
+                    || leftvertex == m.infinite.infvertex2
+                    || leftvertex == m.infinite.infvertex3
                 {
                     // 'leftvertex' is infinitely distant.  Check the convexity of
                     //   the boundary of the triangulation.  'farvertex' might be
@@ -656,9 +665,9 @@ pub(crate) fn insert_vertex(
                         vertex_coords(m, rightvertex),
                         vertex_coords(m, farvertex),
                     ) > 0.0;
-                } else if rightvertex == m.infvertex1
-                    || rightvertex == m.infvertex2
-                    || rightvertex == m.infvertex3
+                } else if rightvertex == m.infinite.infvertex1
+                    || rightvertex == m.infinite.infvertex2
+                    || rightvertex == m.infinite.infvertex3
                 {
                     // 'rightvertex' is infinitely distant.  Check the convexity of
                     //   the boundary of the triangulation.  'farvertex' might be
@@ -671,9 +680,9 @@ pub(crate) fn insert_vertex(
                         vertex_coords(m, leftvertex),
                         newvertex_v,
                     ) > 0.0;
-                } else if farvertex == m.infvertex1
-                    || farvertex == m.infvertex2
-                    || farvertex == m.infvertex3
+                } else if farvertex == m.infinite.infvertex1
+                    || farvertex == m.infinite.infvertex2
+                    || farvertex == m.infinite.infvertex3
                 {
                     // 'farvertex' is infinitely distant and cannot be inside
                     //   the circumcircle of the triangle 'horiz'.
@@ -706,7 +715,7 @@ pub(crate) fn insert_vertex(
                     m.bond(botleft, botrcasing);
                     m.bond(botright, toprcasing);
                     m.bond(topright, toplcasing);
-                    if m.checksegments {
+                    if m.phase.checksegments {
                         // Check for subsegments and rebond them to the quadrilateral.
                         let toplsubseg = m.tri_subseg(topleft);
                         let botlsubseg = m.tri_subseg(botleft);
@@ -740,7 +749,7 @@ pub(crate) fn insert_vertex(
                     m.set_org(top, newvertex);
                     m.set_dest(top, farvertex);
                     m.set_apex(top, leftvertex);
-                    for i in 0..m.eextras {
+                    for i in 0..m.input.eextras {
                         // Take the average of the two triangles' attributes.
                         let attrib = 0.5
                             * (m.tri_attribute(top.tri, i as usize)
@@ -763,7 +772,7 @@ pub(crate) fn insert_vertex(
                         m.set_tri_area_bound(horiz.tri, area);
                     }
 
-                    if m.checkquality {
+                    if m.phase.checkquality {
                         let newflip = m.flip_alloc()?;
                         m.set_flip_flipped_tri(newflip, encode(horiz));
                         m.set_flip_prev_flip(newflip, m.lastflip);
@@ -794,7 +803,7 @@ pub(crate) fn insert_vertex(
                 // We're done.  Return a triangle whose origin is the new vertex.
                 let l = horiz.lnext();
                 *searchtri = l;
-                m.recenttri = Some(l);
+                m.search.recenttri = Some(l);
                 return Ok(success);
             }
             // Finish finding the next edge around the newly inserted vertex.
@@ -1173,7 +1182,7 @@ mod tests {
         // A poly quad with a subsegment on a casing edge, so the
         // checksegments rebond block runs with a live subsegment.
         let mut m = mesh(true, 0, 0);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let b = behavior(true);
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 1.0, 0.0);
@@ -1248,7 +1257,7 @@ mod tests {
         .expect("insertvertex");
         assert_eq!(res, InsertVertexResult::SuccessfulVertex);
         assert_eq!(m.org(searchtri), x);
-        assert_eq!(m.recenttri, Some(searchtri));
+        assert_eq!(m.search.recenttri, Some(searchtri));
         assert_eq!(m.triangles.live_count(), tri_live + 2);
         // the attribute row of the new vertex was filled by interpolate
         assert!(m.vx_real(x, 2).is_finite());
@@ -1298,14 +1307,14 @@ mod tests {
         .expect("insertvertex");
         assert_eq!(res, InsertVertexResult::DuplicateVertex);
         assert_eq!(m.org(searchtri), a);
-        assert!(m.recenttri.is_some());
+        assert!(m.search.recenttri.is_some());
         assert_eq!(m.triangles.live_count(), tri_live);
     }
 
     #[test]
     fn insert_vertex_on_a_subsegment_reports_violating_and_enqueues() {
         let mut m = mesh(true, 0, 0);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let b = behavior(true);
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 2.0, 0.0);
@@ -1347,7 +1356,7 @@ mod tests {
     #[test]
     fn insert_vertex_with_splitseg_splits_the_subsegment() {
         let mut m = mesh(true, 0, 0);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let b = behavior(true);
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 2.0, 0.0);
@@ -1392,7 +1401,7 @@ mod tests {
         let mut m = mesh(true, 0, 0);
         // poly rows carry the subseg overlay that undovertex touches
         // unconditionally (tspivot/tsbond in the unflip chain walk)
-        m.checkquality = true;
+        m.phase.checkquality = true;
         let a = vxy(&mut m, 0.0, 0.0);
         let b = vxy(&mut m, 1.0, 0.0);
         let c = vxy(&mut m, 0.0, 1.0);
@@ -1401,7 +1410,7 @@ mod tests {
         m.set_dest(t, b);
         m.set_apex(t, c);
         let tri_live = m.triangles.live_count();
-        assert_eq!(m.hullsize, 0);
+        assert_eq!(m.sizes.hullsize, 0);
 
         // the search starts at orient 1 so preciselocate finds the point ON
         // the (a, b) hull edge; the split runs over the boundary path
@@ -1426,7 +1435,7 @@ mod tests {
         assert_eq!(m.org(searchtri), x);
         // a boundary edge was split: one new triangle, one more hull edge
         assert_eq!(m.triangles.live_count(), tri_live + 1);
-        assert_eq!(m.hullsize, 1);
+        assert_eq!(m.sizes.hullsize, 1);
         // the bisection record is on the flip stack (the marker chain end)
         assert_eq!(m.flip_prev_flip(m.lastflip), INSERTVERTEX_MARKER);
 
@@ -1509,7 +1518,7 @@ mod tests {
     #[test]
     fn insert_vertex_encroaching_vertex_reports_and_enqueues() {
         let mut m = mesh(true, 0, 0);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let b = behavior_q(true, 20.0);
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 2.0, 0.0);
@@ -1558,7 +1567,7 @@ mod tests {
     #[test]
     fn insert_vertex_with_triflaws_tests_the_committed_triangles() {
         let mut m = mesh(true, 0, 0);
-        m.checksegments = true;
+        m.phase.checksegments = true;
         let b = behavior_q(true, 20.0);
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 2.0, 0.0);
@@ -1664,7 +1673,7 @@ mod tests {
         let mut m = mesh(true, 0, 0);
         // poly rows carry the subseg overlay that undovertex touches
         // unconditionally (tspivot/tsbond in the unflip chain walk)
-        m.checkquality = true;
+        m.phase.checkquality = true;
         let a = vxy(&mut m, 0.0, 0.0);
         let b = vxy(&mut m, 1.0, 0.0);
         let c = vxy(&mut m, 0.0, 1.0);
@@ -1710,7 +1719,7 @@ mod tests {
         let mut m = mesh(true, 0, 0);
         // poly rows carry the subseg overlay that undovertex touches
         // unconditionally (tspivot/tsbond in the unflip chain walk)
-        m.checkquality = true;
+        m.phase.checkquality = true;
         // two triangles sharing the interior edge (a, e)
         let a = vxy(&mut m, 0.0, 0.0);
         let e = vxy(&mut m, 2.0, 0.0);
@@ -1741,8 +1750,8 @@ mod tests {
         assert_eq!(res, InsertVertexResult::SuccessfulVertex);
         // an interior edge split: two triangles became four
         assert_eq!(m.triangles.live_count(), tri_live + 2);
-        assert_eq!(m.hullsize, 0); // no boundary edge was split
-                                   // the bisection record (the &insertvertex marker) is on the stack
+        assert_eq!(m.sizes.hullsize, 0); // no boundary edge was split
+                                         // the bisection record (the &insertvertex marker) is on the stack
         assert_eq!(m.flipstackers.live_count(), 1);
         assert_eq!(m.flip_prev_flip(m.lastflip), INSERTVERTEX_MARKER);
 
@@ -1761,7 +1770,7 @@ mod tests {
         let mut m = mesh(true, 0, 0);
         // poly rows carry the subseg overlay that undovertex touches
         // unconditionally (tspivot/tsbond in the unflip chain walk)
-        m.checkquality = true;
+        m.phase.checkquality = true;
         // t1 = (a, b, c); t2 = (a, c, d) shares the edge (c -> a); the edge
         // (c -> a) of t1 is orient 2, its mirror in t2 is orient 0.
         let a = vxy(&mut m, 0.0, 0.0);

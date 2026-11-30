@@ -35,10 +35,7 @@
 //!
 //! The behavior fields the init functions read arrive on the normalized
 //! Behavior (options.rs): Mesh::new takes &Behavior exactly where C's
-//! construction path would read its context-owned behavior struct. The
-//! blanket below silences ahead-of-use dead_code until the consuming
-//! modules land.
-#![allow(dead_code)]
+//! construction path would read its context-owned behavior struct.
 
 use crate::mesh::handles::{encode, encode_subseg, Osub, Otri, DUMMY_SUB, DUMMY_TRI, NULL_ROW};
 use crate::mesh::pool::{Oom, WordPool};
@@ -56,9 +53,216 @@ const VIRUS_PER_BLOCK: i32 = 1020;
 const FLIP_STACKER_PER_BLOCK: i32 = 252;
 const SPLAY_NODE_PER_BLOCK: i32 = 508;
 
-/// C: struct mesh (triangle.h:476). Only the fields the landed functions
-/// need exist at this stage; the rest of the C field set (bounds, counters,
-/// queues, the quality scratch) lands with the modules that own their rows.
+/// Input shape state seam (ADR 0007, docs/adr/0007-mesh-state-seams.md).
+/// Members: invertices, mesh_dim, nextras, eextras, inelements,
+/// insegments, holes, regions. Discipline: written during the
+/// intake/create/load orchestration (transfernodes in io/arrays.rs,
+/// reconstruct and form_skeleton's segment count in
+/// algorithm/segments.rs, the api.rs create/load rows, and the
+/// C-mirrored eextras zero at the delaunay() entry), read-only
+/// afterward by the marshal rows, the statistics row, and the writers.
+/// MT (ADR 0005): read-only shared state - frozen when intake ends,
+/// every worker reads it without synchronization. The grouping is
+/// state layout only: the flat C struct mesh stays mirrored
+/// semantically, not field-for-field.
+pub(crate) struct InputShape {
+    /// Number of input vertices (C m->invertices; sizes the first blocks).
+    pub(crate) invertices: i32,
+    /// Dimension (ought to be 2; C m->mesh_dim sizes the vertex row).
+    pub(crate) mesh_dim: i32,
+    /// Attributes per vertex (C m->nextras; sizes the vertex row).
+    pub(crate) nextras: i32,
+    /// Attributes per triangle (C m->eextras; sizes the triangle row and
+    /// bounds tri_attribute).
+    pub(crate) eextras: i32,
+    /// C m->inelements (triangle.h:516): number of input triangles (the
+    /// .ele count). Written by reconstruct (triangle.c:5498); read by
+    /// reconstruct's element-insertion loop (algorithm/segments.rs).
+    /// Never read before the first write in the pipeline.
+    pub(crate) inelements: i32,
+    /// C m->insegments (triangle.h:517): number of input PSLG segments
+    /// (the .poly count). Written by reconstruct (triangle.c:5519) and
+    /// formskeleton (triangle.c:6562); read by formskeleton's insertion
+    /// loop and, later, the refine/enforcequality rows.
+    pub(crate) insegments: i32,
+    /// C m->holes (triangle.h:518): number of input holes (the
+    /// triangleio numberofholes count). Stored by the create and load
+    /// orchestration (triangle_api.c:229/238, 316/322); read by the
+    /// output path (Mesh::output, triangle_api.c:404-405).
+    pub(crate) holes: i32,
+    /// C m->regions (triangle.h:519): number of input regions (the
+    /// triangleio numberofregions count); same writers and reader as
+    /// holes.
+    pub(crate) regions: i32,
+}
+
+/// Bounds state seam (ADR 0007, docs/adr/0007-mesh-state-seams.md).
+/// Members: xmin, xmax, ymin, ymax, xminextreme. Discipline: written by
+/// transfernodes (io/arrays.rs), read by boundingbox and
+/// sweeplinedelaunay (algorithm/delaunay.rs). MT (ADR 0005): read-only
+/// shared state after intake. The grouping is state layout only: the
+/// flat C struct mesh stays mirrored semantically, not
+/// field-for-field.
+pub(crate) struct Bounds {
+    /// Input bounds (C m->xmin, xmax, ymin, ymax; REAL, triangle.h:513):
+    /// written by transfernodes (io/arrays.rs) and
+    /// read by boundingbox (algorithm/algorithm/delaunay.rs part 1) and sweeplinedelaunay
+    /// (part 2). Zero superset of C's uninitialized read-before-write
+    /// (D11).
+    pub(crate) xmin: f64,
+    pub(crate) xmax: f64,
+    pub(crate) ymin: f64,
+    pub(crate) ymax: f64,
+    /// C m->xminextreme (triangle.h:514): 10 * xmin - 9 * xmax, written
+    /// by transfernodes (triangle.c:7754, io/arrays.rs)
+    /// and read by sweeplinedelaunay as the circle-event x key
+    /// (triangle.c:5382/5397). Zero superset of C's uninitialized
+    /// read-before-write (D11).
+    pub(crate) xminextreme: f64,
+}
+
+/// Predicate tallies state seam (ADR 0007,
+/// docs/adr/0007-mesh-state-seams.md). Members: incirclecount,
+/// counterclockcount, orient3dcount, hyperbolacount,
+/// circumcentercount, circletopcount. Discipline: hot-path
+/// read-modify-write increments in predicates.rs, the sweepline rows
+/// (algorithm/delaunay.rs) and the aCute scratch (acute/); today no
+/// reader beyond the increments themselves (the future statistics
+/// rows). MT (ADR 0005): per-worker counter shards, merged at phase
+/// end. The grouping is state layout only: the flat C struct mesh
+/// stays mirrored semantically, not field-for-field.
+pub(crate) struct PredTallies {
+    /// Statistics counters, C long fields of struct mesh (triangle.h:538-546:
+    /// incirclecount, counterclockcount, orient3dcount, hyperbolacount,
+    /// circumcentercount, circletopcount - i64 here, the pinned 64-bit
+    /// port of C long). Iterated by the predicates (predicates.rs, one
+    /// increment per test, plus the findcircumcenter decrement mirror of
+    /// its internal counterclockwise call) and by the sweepline rows
+    /// (algorithm/algorithm/delaunay.rs part 2: rightofhyperbola counts every hyperbola test,
+    /// circletop every circle-top test, exactly at the C increment
+    /// sites); read by the future statistics rows.
+    pub(crate) incirclecount: i64,
+    pub(crate) counterclockcount: i64,
+    pub(crate) orient3dcount: i64,
+    pub(crate) hyperbolacount: i64,
+    pub(crate) circumcentercount: i64,
+    pub(crate) circletopcount: i64,
+}
+
+/// Size accounting state seam (ADR 0007,
+/// docs/adr/0007-mesh-state-seams.md). Members: undeads, edges,
+/// hullsize - C declares them adjacently (triangle.h:520/521/525).
+/// Discipline: running counts mutated at the insertion/construction
+/// points (divconqdelaunay/sweeplinedelaunay and the segment rows for
+/// undeads, insertvertex's boundary-edge splits for hullsize, the
+/// api.rs entry points for edges), read by the marshal vertex row,
+/// the edges accounting, and the statistics rows. MT (ADR 0005):
+/// merged accumulators. The grouping is state layout only: the flat C
+/// struct mesh stays mirrored semantically, not field-for-field.
+pub(crate) struct SizeAccounting {
+    /// C m->undeads (triangle.h:520, int to i32): duplicate vertices
+    /// moved to the graveyard (type UNDEADVERTEX); counted by
+    /// divconqdelaunay and sweeplinedelaunay (algorithm/algorithm/delaunay.rs)
+    /// and the segment/reconstruct rows (algorithm/segments.rs, input.rs);
+    /// read by the marshal vertex-count row (io/marshal.rs) and the
+    /// statistics (api.rs). Never read before the first write.
+    pub(crate) undeads: i32,
+    /// C m->edges (triangle.h:521): the running edge count the
+    /// statistics row reads; the writers are the triangle_api.c entry
+    /// points (252-253 create, 326-327 load, 354-355 refine), all live
+    /// in api.rs.
+    pub(crate) edges: i64,
+    /// C m->hullsize (triangle.h:525): number of edges in the convex
+    /// hull; insertvertex increments it on boundary-edge splits
+    /// (triangle.c:3012) and reconstruct stores the counted hull
+    /// (algorithm/segments.rs). Read by the edges accounting and the
+    /// statistics rows (api.rs).
+    pub(crate) hullsize: i64,
+}
+
+/// Phase flags state seam (ADR 0007,
+/// docs/adr/0007-mesh-state-seams.md). Members: checksegments,
+/// checkquality, cyclefail - C declares them adjacently
+/// (triangle.h:532-534). Discipline: set at the phase boundaries (the
+/// api.rs create/load segment boundary for checksegments,
+/// enforcequality for checkquality, insertvertex for cyclefail),
+/// gating the later rows (the segment and flip-cycle checks of
+/// algorithm/transform.rs, algorithm/segments.rs, algorithm/refine.rs,
+/// algorithm/locate.rs, algorithm/quality.rs). MT (ADR 0005):
+/// phase-serial sandwich - the flags flip between phases, never inside
+/// one. The grouping is state layout only: the flat C struct mesh
+/// stays mirrored semantically, not field-for-field.
+pub(crate) struct PhaseFlags {
+    /// C m->checksegments (triangle.h:532): are there segments in the
+    /// triangulation yet? (C int 0/1 flag; bool here.)
+    pub(crate) checksegments: bool,
+    /// C m->checkquality (triangle.h:533): has the quality triangulation
+    /// stage begun? Gates the flip-stack bookkeeping of insertvertex.
+    pub(crate) checkquality: bool,
+    /// C m->cyclefail (triangle.h:534): did vertex insertion start
+    /// flipping edges in circles? Set by insertvertex (triangle.c:3165),
+    /// read by the flip-cycle abort checks of the segment-insert and
+    /// quality rows (algorithm/segments.rs, algorithm/refine.rs).
+    pub(crate) cyclefail: bool,
+}
+
+/// Search state seam (ADR 0007, docs/adr/0007-mesh-state-seams.md).
+/// Members: samples, scoutsteps, recenttri. Discipline: the
+/// point-location sampling and hint state (locate's samples counter and
+/// recenttri hint, the segment-scout step counter), never
+/// output-visible. MT (ADR 0005): per-worker hints or phase-serial per
+/// ADR 0005's rulings. The grouping is state layout only: the flat C
+/// struct mesh stays mirrored semantically, not field-for-field.
+pub(crate) struct SearchState {
+    /// C m->samples (triangle.h:536): number of random samples for point
+    /// location; starts 1, grows in locate() (triangle.c:2469-2472).
+    pub(crate) samples: i64,
+    /// C m->scoutsteps (triangle.h:532, long to i64): vertices reached so
+    /// far inserting the current segment. Zeroed by triangleinit
+    /// (triangle.c:1499, mirrored in Mesh::new) and by each
+    /// insertsegment (triangle.c:6428), guarded by scoutsegment's
+    /// going-in-circles check.
+    pub(crate) scoutsteps: i64,
+    /// C m->recenttri (triangle.h:564): the most recently encountered
+    /// triangle of location (struct otri in C, where tri can be NULL;
+    /// Option here).
+    pub(crate) recenttri: Option<Otri>,
+}
+
+/// Infinite vertices state seam (ADR 0007,
+/// docs/adr/0007-mesh-state-seams.md). Members: infvertex1,
+/// infvertex2, infvertex3, infvertex_store (the D12 cluster,
+/// docs/deviation-register.md). Discipline: one lifecycle - set by
+/// boundingbox, cleared by removebox (and the api orchestration's NULL
+/// stores), accessed only through the mesh/slots.rs chokepoint. MT
+/// (ADR 0005): phase-serial with the sweepline/box rows. The grouping
+/// is state layout only: the flat C struct mesh stays mirrored
+/// semantically, not field-for-field.
+pub(crate) struct InfiniteVertices {
+    /// C m->infvertex1, infvertex2, infvertex3 (triangle.h:547): the three
+    /// vertices of the incremental/sweepline bounding box, treated as if
+    /// infinitely distant by insertvertex; NULL (the null row id) until
+    /// boundingbox (algorithm/algorithm/delaunay.rs part 1) sets them to the reserved
+    /// out-of-pool INFVERTEX ids (D12, mesh/mesh/slots.rs); NULL again after
+    /// removebox.
+    pub(crate) infvertex1: u32,
+    pub(crate) infvertex2: u32,
+    pub(crate) infvertex3: u32,
+    /// Deviation D12 (docs/deviation-register.md): C bounds the box with
+    /// three trimalloc'd vertices outside the vertex pool
+    /// (triangle.c:4634-4650); the port's reserved out-of-pool INFVERTEX
+    /// ids (mesh/mesh/slots.rs) carry the two coordinates of each infinite vertex in
+    /// this owned store, read and written only through the
+    /// vx_real/vx_set_real chokepoint; removebox zeroes it like C's
+    /// trifree (triangle.c:4741-4743).
+    pub(crate) infvertex_store: [[u64; 2]; 3],
+}
+
+/// C: struct mesh (triangle.h:476). The field set covers the C field set:
+/// the queue lattice lives inside BadTriangles (mesh/queues.rs), the C
+/// index fields are the shape structs (tri_shape/vertex_shape), the dummy
+/// rows are the reserved ids of mesh/handles.rs, and acute_mem rides the
+/// acute feature (D23).
 pub(crate) struct Mesh {
     /// The mesh pools (C field names; all one uniform WordPool type, ADR
     /// 0003 section 1) and the two standing queues (the badsubseg and
@@ -78,66 +282,31 @@ pub(crate) struct Mesh {
     /// Vertex row shape (computed by initializevertexpool).
     pub(crate) vertex_shape: VertexShape,
 
-    /// Number of input vertices (C m->invertices; sizes the first blocks).
-    pub(crate) invertices: i32,
-    /// Dimension (ought to be 2; C m->mesh_dim sizes the vertex row).
-    pub(crate) mesh_dim: i32,
-    /// Attributes per vertex (C m->nextras; sizes the vertex row).
-    pub(crate) nextras: i32,
-    /// Attributes per triangle (C m->eextras; sizes the triangle row and
-    /// bounds tri_attribute).
-    pub(crate) eextras: i32,
-    /// Input bounds (C m->xmin, xmax, ymin, ymax; REAL, triangle.h:513):
-    /// written by transfernodes (io/arrays.rs) and
-    /// read by boundingbox (algorithm/algorithm/delaunay.rs part 1) and sweeplinedelaunay
-    /// (part 2). Zero superset of C's uninitialized read-before-write
-    /// (D11).
-    pub(crate) xmin: f64,
-    pub(crate) xmax: f64,
-    pub(crate) ymin: f64,
-    pub(crate) ymax: f64,
-    /// C m->xminextreme (triangle.h:514): 10 * xmin - 9 * xmax, written
-    /// by transfernodes (triangle.c:7754, io/arrays.rs)
-    /// and read by sweeplinedelaunay as the circle-event x key
-    /// (triangle.c:5382/5397). Zero superset of C's uninitialized
-    /// read-before-write (D11).
-    pub(crate) xminextreme: f64,
-    /// C m->undeads (triangle.h:520, int to i32): duplicate vertices
-    /// moved to the graveyard (type UNDEADVERTEX); counted by
-    /// divconqdelaunay (algorithm/algorithm/delaunay.rs) and later by sweeplinedelaunay and
-    /// the quality rows. Never read before the first write; the
-    /// #[allow(dead_code)] mirrors the hullsize/cyclefail convention (the
-    /// every-build readers land with later rows).
-    #[allow(dead_code)]
-    pub(crate) undeads: i32,
-    /// C m->inelements (triangle.h:516): number of input triangles (the
-    /// .ele count). Written by reconstruct (triangle.c:5498); read by the
-    /// statistics rows that land with the later slices. Never read
-    /// before the first write in the pipeline; the #[allow(dead_code)]
-    /// mirrors the hullsize/cyclefail convention (the every-build
-    /// readers land with later rows).
-    #[allow(dead_code)]
-    pub(crate) inelements: i32,
-    /// C m->insegments (triangle.h:517): number of input PSLG segments
-    /// (the .poly count). Written by reconstruct (triangle.c:5519) and
-    /// formskeleton (triangle.c:6562); read by formskeleton's insertion
-    /// loop and, later, the refine/enforcequality rows.
-    pub(crate) insegments: i32,
-    /// C m->holes (triangle.h:518): number of input holes (the
-    /// triangleio numberofholes count). Stored by the create and load
-    /// orchestration (triangle_api.c:229/238, 316/322); read by the
-    /// output path (Mesh::output, triangle_api.c:404-405).
-    pub(crate) holes: i32,
-    /// C m->regions (triangle.h:519): number of input regions (the
-    /// triangleio numberofregions count); same writers and reader as
-    /// holes.
-    pub(crate) regions: i32,
-    /// C m->scoutsteps (triangle.h:532, long to i64): vertices reached so
-    /// far inserting the current segment. Zeroed by triangleinit
-    /// (triangle.c:1499, mirrored in Mesh::new) and by each
-    /// insertsegment (triangle.c:6428), guarded by scoutsegment's
-    /// going-in-circles check.
-    pub(crate) scoutsteps: i64,
+    /// The input state seam (InputShape below): the intake-time shape of
+    /// the problem, written during the intake/create/load orchestration
+    /// and read-only afterward (ADR 0007).
+    pub(crate) input: InputShape,
+    /// The bounds state seam (Bounds below): the input bounding box and
+    /// its sweepline key, written by transfernodes, read-only after
+    /// intake (ADR 0007).
+    pub(crate) bounds: Bounds,
+    /// The tallies state seam (PredTallies below): the hot-path
+    /// predicate counters (ADR 0007).
+    pub(crate) tallies: PredTallies,
+    /// The sizes state seam (SizeAccounting below): the running counts
+    /// the output and statistics rows read (ADR 0007).
+    pub(crate) sizes: SizeAccounting,
+    /// The phase state seam (PhaseFlags below): the phase-boundary gates
+    /// (ADR 0007).
+    pub(crate) phase: PhaseFlags,
+    /// The search state seam (SearchState below): the point-location
+    /// sampling and hint state, never output-visible (ADR 0007).
+    pub(crate) search: SearchState,
+    /// The infinite-vertices state seam (InfiniteVertices below): the
+    /// bounding-box lifecycle cluster (D12), chokepoint-only access
+    /// (ADR 0007).
+    pub(crate) infinite: InfiniteVertices,
+
     /// C m->steinerleft (triangle.h:526, int): the running Steiner-point
     /// budget b->steiner. C sets it twice, in triangle_context_create
     /// (triangle_api.c:35) and triangle_mesh_load (triangle_api.c:208);
@@ -145,92 +314,42 @@ pub(crate) struct Mesh {
     /// call can run, so the port takes the same value in Mesh::new
     /// (the deterministic superset, like hullsize). Read and decremented
     /// by segmentintersection and conformingedge in this slice.
+    /// MT (ADR 0005, ADR 0007): the atomic Steiner budget - the one
+    /// counter that becomes an atomic; it stays flat because no other
+    /// field shares its discipline, and the decrement discipline stays
+    /// at the C call sites.
     pub(crate) steinerleft: i32,
-
-    /// Statistics counters, C long fields of struct mesh (triangle.h:538-546:
-    /// incirclecount, counterclockcount, orient3dcount, hyperbolacount,
-    /// circumcentercount, circletopcount - i64 here, the pinned 64-bit
-    /// port of C long). Iterated by the predicates (predicates.rs, one
-    /// increment per test, plus the findcircumcenter decrement mirror of
-    /// its internal counterclockwise call) and by the sweepline rows
-    /// (algorithm/algorithm/delaunay.rs part 2: rightofhyperbola counts every hyperbola test,
-    /// circletop every circle-top test, exactly at the C increment
-    /// sites); read by the future statistics rows.
-    pub(crate) incirclecount: i64,
-    pub(crate) counterclockcount: i64,
-    pub(crate) orient3dcount: i64,
-    pub(crate) hyperbolacount: i64,
-    pub(crate) circumcentercount: i64,
-    pub(crate) circletopcount: i64,
 
     /// C m->randomseed (triangle.c:220, unsigned long: u64 on the LP64
     /// port): the LCG state of randomnation (mesh/mesh/util.rs). Deviation D10: an
     /// owned per-run field, never a thread-local; seeded 1 by triangleinit
     /// (triangle.c:1502), mirrored by Mesh::new.
+    /// MT (ADR 0005, ADR 0007): per-run owned LCG state (D10),
+    /// phase-serial per ADR 0005's ruling.
     pub(crate) randomseed: u64,
-    /// C m->samples (triangle.h:536): number of random samples for point
-    /// location; starts 1, grows in locate() (triangle.c:2469-2472).
-    pub(crate) samples: i64,
-    /// C m->checksegments (triangle.h:532): are there segments in the
-    /// triangulation yet? (C int 0/1 flag; bool here.)
-    pub(crate) checksegments: bool,
-    /// C m->checkquality (triangle.h:533): has the quality triangulation
-    /// stage begun? Gates the flip-stack bookkeeping of insertvertex.
-    pub(crate) checkquality: bool,
-    /// C m->cyclefail (triangle.h:534): did vertex insertion start
-    /// flipping edges in circles? Set by insertvertex (triangle.c:3165),
-    /// read by the statistics rows when they land.
-    #[allow(dead_code)]
-    pub(crate) cyclefail: bool,
-    /// C m->hullsize (triangle.h:525): number of edges in the convex
-    /// hull; insertvertex increments it on boundary-edge splits
-    /// (triangle.c:3012). Read by the statistics rows when they land.
-    #[allow(dead_code)]
-    pub(crate) hullsize: i64,
-    /// C m->edges (triangle.h:521): the running edge count the
-    /// statistics row reads; the writers are the triangle_api.c entry
-    /// points (252-253 create, 326-327 load, 354-355 refine). The
-    /// refine writer is live (api.rs Mesh::refine); create and load
-    /// await the ioarrays phase, so the field stays 0 on their meshes.
-    pub(crate) edges: i64,
+
     /// C m->lastflip (triangle.h:509): the head of the stack of recently
     /// flipped triangles (struct flipstacker *; a flipstackers row id
     /// here, the null id for the C NULL pointer).
+    /// MT (ADR 0005, ADR 0007): checkquality-gated flip-stack
+    /// bookkeeping, phase-serial with the quality phase.
     pub(crate) lastflip: u32,
-    /// C m->infvertex1, infvertex2, infvertex3 (triangle.h:547): the three
-    /// vertices of the incremental/sweepline bounding box, treated as if
-    /// infinitely distant by insertvertex; NULL (the null row id) until
-    /// boundingbox (algorithm/algorithm/delaunay.rs part 1) sets them to the reserved
-    /// out-of-pool INFVERTEX ids (D12, mesh/mesh/slots.rs); NULL again after
-    /// removebox.
-    pub(crate) infvertex1: u32,
-    pub(crate) infvertex2: u32,
-    pub(crate) infvertex3: u32,
-    /// Deviation D12 (docs/deviation-register.md): C bounds the box with
-    /// three trimalloc'd vertices outside the vertex pool
-    /// (triangle.c:4634-4650); the port's reserved out-of-pool INFVERTEX
-    /// ids (mesh/mesh/slots.rs) carry the two coordinates of each infinite vertex in
-    /// this owned store, read and written only through the
-    /// vx_real/vx_set_real chokepoint; removebox zeroes it like C's
-    /// trifree (triangle.c:4741-4743).
-    pub(crate) infvertex_store: [[u64; 2]; 3],
-    /// C m->recenttri (triangle.h:564): the most recently encountered
-    /// triangle of location (struct otri in C, where tri can be NULL;
-    /// Option here).
-    pub(crate) recenttri: Option<Otri>,
+
     /// C m->acute_mem (triangle.h:496, struct acutepool*): the aCute
     /// scratch. Deviation D23 (docs/deviation-register.md): C trimallocs
     /// the struct (acute.c:22-43) and hangs it off the mesh inside
     /// triangleinit (NULL store at triangle.c:1507) with the real
     /// acutepool_init(20) at the enforcequality site (triangle.c:7538);
     /// the port owns the eight typed Vec<f64> buffers directly
-    /// (crate::acute::AcutePool) behind the feature, eagerly constructed
+    /// (crate::acute::pool::AcutePool) behind the feature, eagerly constructed
     /// at this Mesh::new site with exactly the acutepool_init(20)
     /// capacities of acute.c:26-40. The two-step free of triangledeinit
     /// (trifree(m->acute_mem), triangle.c:1395, and the NULL store,
     /// triangle.c:1396) dissolves into Drop of the owned field.
+    /// MT (ADR 0005, ADR 0007): owned per-run scratch (D23),
+    /// phase-serial with the quality phase.
     #[cfg(feature = "acute")]
-    pub(crate) acute_mem: crate::acute::AcutePool,
+    pub(crate) acute_mem: crate::acute::pool::AcutePool,
 }
 
 impl Mesh {
@@ -302,22 +421,36 @@ impl Mesh {
                 },
                 v2tri: None,
             },
-            invertices,
-            mesh_dim,
-            nextras,
-            eextras,
-            xmin: 0.0,
-            xmax: 0.0,
-            ymin: 0.0,
-            ymax: 0.0,
-            xminextreme: 0.0,
-            undeads: 0,
-            incirclecount: 0,
-            counterclockcount: 0,
-            orient3dcount: 0,
-            hyperbolacount: 0,
-            circumcentercount: 0,
-            circletopcount: 0,
+            input: InputShape {
+                invertices,
+                mesh_dim,
+                nextras,
+                eextras,
+                inelements: 0,
+                insegments: 0,
+                holes: 0,
+                regions: 0,
+            },
+            bounds: Bounds {
+                xmin: 0.0,
+                xmax: 0.0,
+                ymin: 0.0,
+                ymax: 0.0,
+                xminextreme: 0.0,
+            },
+            tallies: PredTallies {
+                incirclecount: 0,
+                counterclockcount: 0,
+                orient3dcount: 0,
+                hyperbolacount: 0,
+                circumcentercount: 0,
+                circletopcount: 0,
+            },
+            sizes: SizeAccounting {
+                undeads: 0,
+                edges: 0,
+                hullsize: 0,
+            },
             // C triangleinit (triangle.c:1493-1502): recenttri.tri NULL,
             // samples 1, checksegments 0, checkquality 0, cyclefail 0,
             // randomseed 1, scoutsteps 0 (triangle.c:1499). hullsize and
@@ -331,25 +464,25 @@ impl Mesh {
             // construction
             // (C triangle_context_create:35 / triangle_mesh_load:208,
             // both before any core call runs).
+            phase: PhaseFlags {
+                checksegments: false,
+                checkquality: false,
+                cyclefail: false,
+            },
+            search: SearchState {
+                samples: 1,
+                scoutsteps: 0,
+                recenttri: None,
+            },
+            infinite: InfiniteVertices {
+                infvertex1: NULL_ROW,
+                infvertex2: NULL_ROW,
+                infvertex3: NULL_ROW,
+                infvertex_store: [[0; 2]; 3],
+            },
             randomseed: 1,
-            samples: 1,
-            checksegments: false,
-            checkquality: false,
-            cyclefail: false,
-            hullsize: 0,
-            edges: 0,
-            lastflip: NULL_ROW,
-            inelements: 0,
-            insegments: 0,
-            holes: 0,
-            regions: 0,
-            scoutsteps: 0,
             steinerleft: b.steiner,
-            infvertex1: NULL_ROW,
-            infvertex2: NULL_ROW,
-            infvertex3: NULL_ROW,
-            infvertex_store: [[0; 2]; 3],
-            recenttri: None,
+            lastflip: NULL_ROW,
             // The aCute scratch pool (C m->acute_mem, triangle.h:496):
             // NULL inside triangleinit (triangle.c:1507), really
             // allocated by acutepool_init(20) at the enforcequality site
@@ -359,7 +492,7 @@ impl Mesh {
             // point buffers, 2n for the petal buffers, 2n*20+40 for
             // wedges).
             #[cfg(feature = "acute")]
-            acute_mem: crate::acute::AcutePool::new(20),
+            acute_mem: crate::acute::pool::AcutePool::new(20),
         };
         m.init_vertex_pool(b.poly)?;
         m.init_tri_and_subseg_pools(
@@ -383,7 +516,7 @@ impl Mesh {
     /// vertex2tri word are debug_asserted inside the stride this function
     /// computes (the role table is built only here).
     pub(crate) fn init_vertex_pool(&mut self, poly: bool) -> Result<(), Oom> {
-        let mark_int = ((self.mesh_dim + self.nextras) * 8 + 3) / 4;
+        let mark_int = ((self.input.mesh_dim + self.input.nextras) * 8 + 3) / 4;
         let mut vertexsize = (mark_int + 2) * 4;
         let v2tri = if poly {
             let idx = (vertexsize + 7) / 8;
@@ -424,8 +557,8 @@ impl Mesh {
                 "vertex2tri word outside the row (slot-role invariant)"
             );
         }
-        let first = if self.invertices > VERTEX_PER_BLOCK {
-            self.invertices
+        let first = if self.input.invertices > VERTEX_PER_BLOCK {
+            self.input.invertices
         } else {
             VERTEX_PER_BLOCK
         };
@@ -464,11 +597,12 @@ impl Mesh {
         // C: elemattribindex, measured in REALs (= words here), rounded up
         let elemattribindex = (trisize + 7) / 8;
         // C: areaboundindex = elemattribindex + eextras + regionattrib
-        let areaboundindex = elemattribindex + self.eextras + if regionattrib { 1 } else { 0 };
+        let areaboundindex =
+            elemattribindex + self.input.eextras + if regionattrib { 1 } else { 0 };
         if vararea {
             // C: trisize = (areaboundindex + 1) * sizeof(REAL)
             trisize = (areaboundindex + 1) * 8;
-        } else if self.eextras + if regionattrib { 1 } else { 0 } > 0 {
+        } else if self.input.eextras + if regionattrib { 1 } else { 0 } > 0 {
             // C: trisize = areaboundindex * sizeof(REAL)
             trisize = areaboundindex * 8;
         }
@@ -505,7 +639,7 @@ impl Mesh {
             "highorderindex past the first attribute word (slot-role invariant)"
         );
         debug_assert!(
-            self.tri_shape.elemattribindex + self.eextras as usize <= self.tri_shape.stride,
+            self.tri_shape.elemattribindex + self.input.eextras as usize <= self.tri_shape.stride,
             "element attributes past the row end (slot-role invariant)"
         );
         if vararea {
@@ -522,7 +656,7 @@ impl Mesh {
         }
         // C: first block max(2 * invertices - 2, TRIPERBLOCK)
         let first = {
-            let two_in = 2 * self.invertices - 2;
+            let two_in = 2 * self.input.invertices - 2;
             if two_in > TRI_PER_BLOCK {
                 two_in
             } else {
@@ -625,7 +759,7 @@ impl Mesh {
                 self.set_tri_subseg_word(tri, i, dummy_sub);
             }
         }
-        for i in 0..self.eextras {
+        for i in 0..self.input.eextras {
             self.set_tri_attribute(tri, i as usize, 0.0);
         }
         if vararea {

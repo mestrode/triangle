@@ -86,12 +86,12 @@ struct NodeFacts {
 fn node_facts(m: &Mesh, b: &Behavior) -> NodeFacts {
     NodeFacts {
         outvertices: if b.jettison {
-            m.vertices.live_count() as i64 - m.undeads as i64
+            m.vertices.live_count() as i64 - m.sizes.undeads as i64
         } else {
             m.vertices.live_count() as i64
         },
-        mesh_dim: m.mesh_dim,
-        nextras: m.nextras,
+        mesh_dim: m.input.mesh_dim,
+        nextras: m.input.nextras,
         bound: 1 - i32::from(b.nobound),
     }
 }
@@ -150,7 +150,7 @@ fn node_record<'a>(m: &'a Mesh, b: &Behavior, vertex: u32, number: i32) -> NodeR
             m,
             vertex,
             index: 0,
-            count: m.nextras as usize,
+            count: m.input.nextras as usize,
         },
     }
 }
@@ -169,7 +169,7 @@ fn element_facts(m: &Mesh, b: &Behavior) -> ElementFacts {
     ElementFacts {
         triangles: m.triangles.live_count() as i64,
         corners: (b.order + 1) * (b.order + 2) / 2,
-        eextras: m.eextras,
+        eextras: m.input.eextras,
     }
 }
 
@@ -240,7 +240,7 @@ fn element_record<'a>(m: &'a Mesh, b: &Behavior, tri: u32, number: i64) -> Eleme
             m,
             tri,
             index: 0,
-            count: m.eextras as usize,
+            count: m.input.eextras as usize,
         },
     }
 }
@@ -259,8 +259,8 @@ struct SegmentFacts {
 fn segment_facts(m: &Mesh, b: &Behavior) -> SegmentFacts {
     SegmentFacts {
         subsegs: m.subsegs.live_count() as i64,
-        mesh_dim: m.mesh_dim,
-        nextras: m.nextras,
+        mesh_dim: m.input.mesh_dim,
+        nextras: m.input.nextras,
         bound: 1 - i32::from(b.nobound),
     }
 }
@@ -300,7 +300,7 @@ struct EdgeFacts {
 
 fn edge_facts(m: &Mesh, b: &Behavior) -> EdgeFacts {
     EdgeFacts {
-        edges: m.edges,
+        edges: m.sizes.edges,
         bound: 1 - i32::from(b.nobound),
     }
 }
@@ -1040,10 +1040,10 @@ pub(crate) fn file_write_eps(
     };
     // Mesh metrics (333-337).
     let mut ms = Rect {
-        xmin: m.xmin,
-        ymin: m.ymin,
-        xmax: m.xmax,
-        ymax: m.ymax,
+        xmin: m.bounds.xmin,
+        ymin: m.bounds.ymin,
+        xmax: m.bounds.xmax,
+        ymax: m.bounds.ymax,
     };
 
     crate::io::eps::eps_update_metrics(&mut ps, &mut clip, &mut ms);
@@ -1152,7 +1152,7 @@ mod tests {
         // the graveyard row the way divconqdelaunay leaves it (type
         // UNDEADVERTEX; m->undeads is the C counter shape)
         m.vx_set_type(v2, UNDEAD_VERTEX);
-        m.undeads = 1;
+        m.sizes.undeads = 1;
         let mut plist: Vec<Point2> = Vec::new();
         let mut palist: Vec<f64> = Vec::new();
         let mut pmlist: Vec<i32> = Vec::new();
@@ -1183,7 +1183,7 @@ mod tests {
         let v2 = m.traverse_vertex(&mut t).expect("vx");
         let v3 = m.traverse_vertex(&mut t).expect("vx");
         m.vx_set_type(v2, UNDEAD_VERTEX);
-        m.undeads = 1;
+        m.sizes.undeads = 1;
         number_nodes(&mut m, &b);
         assert_eq!(m.vx_mark(v1), 1);
         // the undead row is numbered with the current number (the
@@ -1295,7 +1295,7 @@ mod tests {
         // flag (triangle.c:8038).
         let b = behavior();
         let (mut m, _t1, _t2, _v) = square_two_triangles(&b, 0);
-        m.edges = 5; // the m->edges writer of the C entry points
+        m.sizes.edges = 5; // the m->edges writer of the C entry points
         number_nodes(&mut m, &b);
         let mut elist: Vec<[i32; 2]> = Vec::new();
         let mut emlist: Vec<i32> = Vec::new();
@@ -1316,7 +1316,7 @@ mod tests {
         let s = m.make_subseg().expect("subseg");
         m.set_sub_mark(s.ss, 7);
         m.bond_tri_subseg(Otri { tri: t1, orient: 0 }, s);
-        m.edges = 5;
+        m.sizes.edges = 5;
         number_nodes(&mut m, &b);
         let mut elist: Vec<[i32; 2]> = Vec::new();
         let mut emlist: Vec<i32> = Vec::new();
@@ -1507,7 +1507,7 @@ mod tests {
     fn file_write_edges_walks_the_hull_and_interior_once() {
         let b = behavior_with(|_| {});
         let (mut m, _t1, _t2, _v) = square_two_triangles(&b, 0);
-        m.edges = 5; // (3 * items + hullsize) / 2 for the square.
+        m.sizes.edges = 5; // (3 * items + hullsize) / 2 for the square.
         let mut sink: Vec<u8> = Vec::new();
         file_write_nodes(&mut m, &b, &mut sink).expect("writenodes");
         let mut out: Vec<u8> = Vec::new();

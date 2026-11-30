@@ -14,8 +14,9 @@
 //! seam, mesh/queues.rs (issue #74); the badtriang row accessors live in
 //! mesh/slots.rs.
 //! dequeuebadtriang's consumer is enforcequality, which landed with
-//! algorithm/algorithm/refine.rs; the ahead-of-use dead_code blanket is removed with that
-//! PR (every item of this module now has its production consumer).
+//! algorithm/algorithm/refine.rs; the ahead-of-use dead_code blanket was
+//! removed with that PR (every item of this module now has its
+//! production consumer).
 
 use std::f64::consts::PI;
 
@@ -151,7 +152,11 @@ pub(crate) fn check_delaunay(m: &mut Mesh, b: &mut Behavior) -> i32 {
             // Only test that the edge is locally Delaunay if there is an
             //   adjoining triangle whose pointer is larger (to ensure that
             //   each pair isn't tested twice).
-            let infv = [m.infvertex1, m.infvertex2, m.infvertex3];
+            let infv = [
+                m.infinite.infvertex1,
+                m.infinite.infvertex2,
+                m.infinite.infvertex3,
+            ];
             let mut shouldbedelaunay = oppotri.tri != DUMMY_TRI
                 && !m.is_dead_tri(oppotri.tri)
                 && triangleloop.tri < oppotri.tri
@@ -159,7 +164,7 @@ pub(crate) fn check_delaunay(m: &mut Mesh, b: &mut Behavior) -> i32 {
                 && !infv.contains(&tridest)
                 && !infv.contains(&triapex)
                 && !infv.contains(&oppoapex);
-            if m.checksegments && shouldbedelaunay {
+            if m.phase.checksegments && shouldbedelaunay {
                 // If a subsegment separates the triangles, then the edge is
                 //   constrained, so no local Delaunay test should be done.
                 let opposubseg = m.tri_subseg(triangleloop);
@@ -556,7 +561,7 @@ pub(crate) fn quality_statistics(m: &mut Mesh, b: &Behavior, q: &mut Quality) {
         *slot = 0;
     }
 
-    let mut minaltitude = m.xmax - m.xmin + m.ymax - m.ymin;
+    let mut minaltitude = m.bounds.xmax - m.bounds.xmin + m.bounds.ymax - m.bounds.ymin;
     minaltitude = minaltitude * minaltitude;
     let mut shortest = minaltitude;
     let mut longest = 0.0;
@@ -1099,14 +1104,18 @@ mod tests {
         }
         assert_eq!(delaunay(&mut m, &b).expect("delaunay"), 4);
 
-        let counterclock_before = m.counterclockcount;
+        let counterclock_before = m.tallies.counterclockcount;
         assert_eq!(check_mesh(&mut m, &mut b), 0);
         // the inversion test ran once per triangle through the exact
         // predicates
-        assert!(m.counterclockcount > counterclock_before);
-        let nonregular_before = m.incirclecount + m.hyperbolacount + m.orient3dcount;
+        assert!(m.tallies.counterclockcount > counterclock_before);
+        let nonregular_before =
+            m.tallies.incirclecount + m.tallies.hyperbolacount + m.tallies.orient3dcount;
         assert_eq!(check_delaunay(&mut m, &mut b), 0);
-        assert!(m.incirclecount + m.hyperbolacount + m.orient3dcount > nonregular_before);
+        assert!(
+            m.tallies.incirclecount + m.tallies.hyperbolacount + m.tallies.orient3dcount
+                > nonregular_before
+        );
     }
 
     #[test]
@@ -1221,10 +1230,10 @@ mod tests {
         let mut m = mesh(&b);
         // The run's bounding box, as boundingbox would leave it (a real
         // run always has the span set before quality statistics runs).
-        m.xmin = -10.0;
-        m.ymin = -10.0;
-        m.xmax = 10.0;
-        m.ymax = 10.0;
+        m.bounds.xmin = -10.0;
+        m.bounds.ymin = -10.0;
+        m.bounds.xmax = 10.0;
+        m.bounds.ymax = 10.0;
         lone_tri(&mut m, false, (0.0, 0.0), (1.0, 0.0), (0.0, 1.0));
         let mut q = Quality::default();
         quality_statistics(&mut m, &b, &mut q);
@@ -1256,7 +1265,7 @@ mod tests {
             q.biggest_angle
         );
         // A quality probe mutated the counter through tri_counterclockwise.
-        assert!(m.counterclockcount >= 1);
+        assert!(m.tallies.counterclockcount >= 1);
     }
 
     /// An empty (triangle-free) mesh reports the degenerate-but-init
@@ -1267,10 +1276,10 @@ mod tests {
         let b = Behavior::default_form();
         let mut m = mesh(&b);
         // bounds-driven init: minaltitude = (span)^2 = (20+20)^2
-        m.xmin = -10.0;
-        m.ymin = -10.0;
-        m.xmax = 10.0;
-        m.ymax = 10.0;
+        m.bounds.xmin = -10.0;
+        m.bounds.ymin = -10.0;
+        m.bounds.xmax = 10.0;
+        m.bounds.ymax = 10.0;
         let mut q = Quality::default();
         quality_statistics(&mut m, &b, &mut q);
         assert_eq!(q.angle_table, [0usize; 18]);

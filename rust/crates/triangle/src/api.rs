@@ -154,6 +154,84 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// The private access interface of the Mesh facade, borrow
+    /// pattern 1 of 3 (issue #80): the behavior mutably and the core
+    /// behind a RefMut, the borrow shape of create, load, check_mesh
+    /// and check_delaunay, whose C bodies write through context
+    /// state (transfernodes' behavior stores, the checkers' noexact
+    /// save/restore). This is the one place outside the tests that
+    /// borrows the two RefCells of D15, the serial-era interior
+    /// bridge of the api.rs facade. D15 is unchanged by this
+    /// concentration: the RefCell borrow stays the loud reentrancy
+    /// guard of the frozen &self surface, and a re-entrant call
+    /// under a held borrow panics at the borrow exactly like the
+    /// inline borrows did. MT intent (ADR 0005 section 8, the ADR
+    /// 0004 hand-offs): when the Send + Sync rework lands, the claim
+    /// and synchronization discipline swaps in behind this one
+    /// interface, superseding D15 as already recorded. No MT
+    /// scaffolding rides here: the swap-in is the MT milestone's
+    /// own work.
+    fn with_parts_mut<R, F>(&self, run: F) -> R
+    where
+        F: FnOnce(&mut Behavior, std::cell::RefMut<'_, crate::mesh::Mesh>) -> R,
+    {
+        let mut behavior = self.behavior.borrow_mut();
+        let core = self.core.borrow_mut();
+        run(&mut behavior, core)
+    }
+
+    /// The private access interface of the Mesh facade, borrow
+    /// pattern 2 of 3 (issue #80): the behavior immutably and the
+    /// core behind a RefMut, the borrow shape of refine, output, the
+    /// six write_* file wrappers and quality, whose C bodies read the
+    /// behavior while the transliterated writers number, marshal and
+    /// format through the core. This is the one place outside the
+    /// tests that borrows the two RefCells of D15, the serial-era
+    /// interior bridge of the api.rs facade. D15 is unchanged by this
+    /// concentration: the RefCell borrow stays the loud reentrancy
+    /// guard of the frozen &self surface, and a re-entrant call
+    /// under a held borrow panics at the borrow exactly like the
+    /// inline borrows did. MT intent (ADR 0005 section 8, the ADR
+    /// 0004 hand-offs): when the Send + Sync rework lands, the claim
+    /// and synchronization discipline swaps in behind this one
+    /// interface, superseding D15 as already recorded. No MT
+    /// scaffolding rides here: the swap-in is the MT milestone's
+    /// own work.
+    fn with_core_mut<R, F>(&self, run: F) -> R
+    where
+        F: FnOnce(&Behavior, std::cell::RefMut<'_, crate::mesh::Mesh>) -> R,
+    {
+        let behavior = self.behavior.borrow();
+        let core = self.core.borrow_mut();
+        run(&behavior, core)
+    }
+
+    /// The private access interface of the Mesh facade, borrow
+    /// pattern 3 of 3 (issue #80): the behavior immutably and the
+    /// core behind a Ref, the read-only borrow shape of statistics
+    /// and memory_bytes, whose C bodies only read through the
+    /// context. This is the one place outside the tests that borrows
+    /// the two RefCells of D15, the serial-era interior bridge of the
+    /// api.rs facade. D15 is unchanged by this concentration: the
+    /// RefCell borrow stays the loud reentrancy guard of the frozen
+    /// &self surface, and a re-entrant call under a held borrow
+    /// panics at the borrow exactly like the inline borrows did. MT
+    /// intent (ADR 0005 section 8, the ADR 0004 hand-offs): when the
+    /// Send + Sync rework lands, the claim and synchronization
+    /// discipline swaps in behind this one interface, superseding
+    /// D15 as already recorded. No MT scaffolding rides here: the
+    /// swap-in is the MT milestone's own work.
+    fn with_parts<R, F>(&self, run: F) -> R
+    where
+        F: FnOnce(&Behavior, std::cell::Ref<'_, crate::mesh::Mesh>) -> R,
+    {
+        let behavior = self.behavior.borrow();
+        let core = self.core.borrow();
+        run(&behavior, core)
+    }
+}
+
+impl Mesh {
     /// The pool-geometry construction shared by triangulate and
     /// load_mesh: the mesh-init sequence over a validated Behavior and
     /// a checked input (C: the triangleinit of triangle_context_create
@@ -182,80 +260,80 @@ impl Mesh {
     /// on a freshly constructed mesh, where the triangle count is
     /// necessarily zero, so the check is unobservable and dissolves.
     fn create(&self, input: &MeshInput) -> Result<(), Error> {
-        let mut behavior = self.behavior.borrow_mut();
-        let mut core = self.core.borrow_mut();
-        // C: transfernodes (triangle_api.c:200-202) and the status
-        // check (204-206). The owned MeshInput fields arrive exactly
-        // where C hands its triangleio pointers to transfernodes; the
-        // marker-list Option mirrors C's NULL-vs-present branch.
-        crate::io::arrays::transfer_nodes(
-            &mut core,
-            &mut behavior,
-            &input.points,
-            &input.point_attributes,
-            point_marker_list(input),
-            input.points.len() as i32,
-            input.attributes_per_point as i32,
-        )?;
-        // C: m->steinerleft = b->steiner (triangle_api.c:208). The
-        // construct path already stored the same value (Mesh::new
-        // mirrors triangle_context_create:35, before any core call
-        // runs), so the store is idempotent; kept for the 1:1 walk.
-        core.steinerleft = behavior.steiner;
-        // C: m->hullsize = delaunay(m, b) (triangle_api.c:209).
-        core.hullsize = crate::algorithm::delaunay::delaunay(&mut core, &behavior)?;
-        // C: the three infvertex NULL stores (triangle_api.c:213-215),
-        // already the RefCell bridge's construction shape.
-        core.infvertex1 = NULL_ROW;
-        core.infvertex2 = NULL_ROW;
-        core.infvertex3 = NULL_ROW;
-        if behavior.usesegments {
-            // C: m->checksegments = 1 (triangle_api.c:218).
-            core.checksegments = true;
-            // C: formskeleton (triangle_api.c:221-222) and the status
-            // check (223-225); the owned [i32; 2] pairs flatten into
-            // C's flat segmentlist at the call site.
-            crate::algorithm::segments::form_skeleton(
+        Self::with_parts_mut(self, |behavior, mut core| {
+            // C: transfernodes (triangle_api.c:200-202) and the status
+            // check (204-206). The owned MeshInput fields arrive exactly
+            // where C hands its triangleio pointers to transfernodes; the
+            // marker-list Option mirrors C's NULL-vs-present branch.
+            crate::io::arrays::transfer_nodes(
                 &mut core,
-                &behavior,
-                &flat_segmentlist(input)?,
-                segment_marker_list(input),
-                input.segments.len() as i32,
+                behavior,
+                &input.points,
+                &input.point_attributes,
+                point_marker_list(input),
+                input.points.len() as i32,
+                input.attributes_per_point as i32,
             )?;
-        }
-        if behavior.poly && core.triangles.live_count() > 0 {
-            // C: the m->holes / m->regions stores (triangle_api.c:
-            // 229-230) and carveholes (233).
-            core.holes = input.holes.len() as i32;
-            core.regions = input.regions.len() as i32;
-            crate::algorithm::segments::carve_holes(
-                &mut core,
-                &behavior,
-                &input.holes,
-                &input.regions,
-            )?;
-        } else {
-            // C: without a PSLG there can be no holes or regional
-            // attributes; zeroed to avoid an accidental free() later
-            // (triangle_api.c:238-239; the owned input makes the free
-            // impossible, the zero stores stay verbatim).
-            core.holes = 0;
-            core.regions = 0;
-        }
-        if behavior.quality && core.triangles.live_count() > 0 {
-            // C: enforcequality (triangle_api.c:245) and the status
-            // check (246-248). C's CDT_ONLY compile gate around the
-            // block has no port flag; b->quality is the whole
-            // condition here.
-            crate::algorithm::refine::enforce_quality(&mut core, &behavior)?;
-        }
-        // C: the m->edges writer (triangle_api.c:252-253).
-        core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
-        if behavior.order > 1 {
-            // C: highorder (triangle_api.c:255-256).
-            crate::algorithm::refine::high_order(&mut core, &behavior)?;
-        }
-        Ok(())
+            // C: m->steinerleft = b->steiner (triangle_api.c:208). The
+            // construct path already stored the same value (Mesh::new
+            // mirrors triangle_context_create:35, before any core call
+            // runs), so the store is idempotent; kept for the 1:1 walk.
+            core.steinerleft = behavior.steiner;
+            // C: m->hullsize = delaunay(m, b) (triangle_api.c:209).
+            core.sizes.hullsize = crate::algorithm::delaunay::delaunay(&mut core, behavior)?;
+            // C: the three infvertex NULL stores (triangle_api.c:213-215),
+            // already the RefCell bridge's construction shape.
+            core.infinite.infvertex1 = NULL_ROW;
+            core.infinite.infvertex2 = NULL_ROW;
+            core.infinite.infvertex3 = NULL_ROW;
+            if behavior.usesegments {
+                // C: m->checksegments = 1 (triangle_api.c:218).
+                core.phase.checksegments = true;
+                // C: formskeleton (triangle_api.c:221-222) and the status
+                // check (223-225); the owned [i32; 2] pairs flatten into
+                // C's flat segmentlist at the call site.
+                crate::algorithm::segments::form_skeleton(
+                    &mut core,
+                    behavior,
+                    &flat_segmentlist(input)?,
+                    segment_marker_list(input),
+                    input.segments.len() as i32,
+                )?;
+            }
+            if behavior.poly && core.triangles.live_count() > 0 {
+                // C: the m->holes / m->regions stores (triangle_api.c:
+                // 229-230) and carveholes (233).
+                core.input.holes = input.holes.len() as i32;
+                core.input.regions = input.regions.len() as i32;
+                crate::algorithm::segments::carve_holes(
+                    &mut core,
+                    behavior,
+                    &input.holes,
+                    &input.regions,
+                )?;
+            } else {
+                // C: without a PSLG there can be no holes or regional
+                // attributes; zeroed to avoid an accidental free() later
+                // (triangle_api.c:238-239; the owned input makes the free
+                // impossible, the zero stores stay verbatim).
+                core.input.holes = 0;
+                core.input.regions = 0;
+            }
+            if behavior.quality && core.triangles.live_count() > 0 {
+                // C: enforcequality (triangle_api.c:245) and the status
+                // check (246-248). C's CDT_ONLY compile gate around the
+                // block has no port flag; b->quality is the whole
+                // condition here.
+                crate::algorithm::refine::enforce_quality(&mut core, behavior)?;
+            }
+            // C: the m->edges writer (triangle_api.c:252-253).
+            core.sizes.edges = (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
+            if behavior.order > 1 {
+                // C: highorder (triangle_api.c:255-256).
+                crate::algorithm::refine::high_order(&mut core, behavior)?;
+            }
+            Ok(())
+        })
     }
 
     /// triangle_mesh_load's core sequence (triangle_api.c:285-330):
@@ -267,85 +345,85 @@ impl Mesh {
     /// over the owned context (D8) - the same dissolution Mesh::create
     /// records for its twin check (triangle_api.c:195-197).
     fn load(&self, input: &MeshInput) -> Result<(), Error> {
-        let mut behavior = self.behavior.borrow_mut();
-        let mut core = self.core.borrow_mut();
-        // C: transfernodes (triangle_api.c:285-287) and the status
-        // check (289-291): the owned MeshInput fields arrive exactly
-        // where C hands its triangleio pointers to transfernodes, and
-        // the TRI_INPUT raise propagates through the Result channel
-        // (rung 2, D8, the Mesh::create pattern).
-        crate::io::arrays::transfer_nodes(
-            &mut core,
-            &mut behavior,
-            &input.points,
-            &input.point_attributes,
-            point_marker_list(input),
-            input.points.len() as i32,
-            input.attributes_per_point as i32,
-        )?;
-        // C: m->hullsize = reconstruct(...) (triangle_api.c:293-299).
-        // The owned [i32; 2] pairs flatten into C's flat segmentlist
-        // at the call site (the Mesh::create pattern);
-        // in->numberoftriangles derives from the flat corner list
-        // exactly where the C caller passes its reader count.
-        core.hullsize = crate::algorithm::segments::reconstruct(
-            &mut core,
-            &behavior,
-            &input.elements,
-            &input.element_attributes,
-            &input.triangle_areas,
-            input
-                .elements
-                .len()
-                .checked_div(input.corners_per_element)
-                .unwrap_or(0) as i32,
-            input.corners_per_element as i32,
-            input.attributes_per_element as i32,
-            &flat_segmentlist(input)?,
-            segment_marker_list(input),
-            input.segments.len() as i32,
-        )? as i64;
-        // C: the hullsize < 0 check (triangle_api.c:301-303) returns
-        // the raw code; reconstruct's only negative rider is TRI_INPUT
-        // (triangle.c:5522, 5573, 5664; algorithm/segments.rs raises at the
-        // three sites), so this C mirror is defensively unreachable -
-        // kept for the 1:1 walk, raising the public variant directly
-        // exactly where C returns it (D8).
-        if core.hullsize < 0 {
-            return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
-        }
-        // C: the three infvertex NULL stores (triangle_api.c:305-309),
-        // the same construction-shape stores Mesh::create makes.
-        core.infvertex1 = NULL_ROW;
-        core.infvertex2 = NULL_ROW;
-        core.infvertex3 = NULL_ROW;
-        if behavior.usesegments {
-            // C: m->checksegments = 1 (triangle_api.c:311-313). Load
-            // does NOT call formskeleton: the segments arrive through
-            // reconstruct itself, only the flag flips here.
-            core.checksegments = true;
-        }
-        if behavior.poly && core.triangles.live_count() > 0 {
-            // C: the m->holes / m->regions stores (triangle_api.c:
-            // 315-317): the counts of the input lists, kept for the
-            // writers exactly like C keeps them.
-            core.holes = input.holes.len() as i32;
-            core.regions = input.regions.len() as i32;
-        } else {
-            // C: without a PSLG there can be no holes or regional
-            // attributes; zeroed to avoid an accidental free() later
-            // (triangle_api.c:318-324; the owned input makes the free
-            // impossible, the zero stores stay verbatim).
-            core.holes = 0;
-            core.regions = 0;
-        }
-        // C: the m->edges writer (triangle_api.c:326-327).
-        core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
-        // C: return status (triangle_api.c:329). No delaunay, no
-        // carveholes, no enforcequality here: the load stops after the
-        // edges writer; Mesh::refine owns the quality pass, and the
-        // CLI calls both in C's order (main.c:44-52).
-        Ok(())
+        Self::with_parts_mut(self, |behavior, mut core| {
+            // C: transfernodes (triangle_api.c:285-287) and the status
+            // check (289-291): the owned MeshInput fields arrive exactly
+            // where C hands its triangleio pointers to transfernodes, and
+            // the TRI_INPUT raise propagates through the Result channel
+            // (rung 2, D8, the Mesh::create pattern).
+            crate::io::arrays::transfer_nodes(
+                &mut core,
+                behavior,
+                &input.points,
+                &input.point_attributes,
+                point_marker_list(input),
+                input.points.len() as i32,
+                input.attributes_per_point as i32,
+            )?;
+            // C: m->hullsize = reconstruct(...) (triangle_api.c:293-299).
+            // The owned [i32; 2] pairs flatten into C's flat segmentlist
+            // at the call site (the Mesh::create pattern);
+            // in->numberoftriangles derives from the flat corner list
+            // exactly where the C caller passes its reader count.
+            core.sizes.hullsize = crate::algorithm::segments::reconstruct(
+                &mut core,
+                behavior,
+                &input.elements,
+                &input.element_attributes,
+                &input.triangle_areas,
+                input
+                    .elements
+                    .len()
+                    .checked_div(input.corners_per_element)
+                    .unwrap_or(0) as i32,
+                input.corners_per_element as i32,
+                input.attributes_per_element as i32,
+                &flat_segmentlist(input)?,
+                segment_marker_list(input),
+                input.segments.len() as i32,
+            )? as i64;
+            // C: the hullsize < 0 check (triangle_api.c:301-303) returns
+            // the raw code; reconstruct's only negative rider is TRI_INPUT
+            // (triangle.c:5522, 5573, 5664; algorithm/segments.rs raises at the
+            // three sites), so this C mirror is defensively unreachable -
+            // kept for the 1:1 walk, raising the public variant directly
+            // exactly where C returns it (D8).
+            if core.sizes.hullsize < 0 {
+                return Err(Error::Input("invalid input (TRI_INPUT)".to_string()));
+            }
+            // C: the three infvertex NULL stores (triangle_api.c:305-309),
+            // the same construction-shape stores Mesh::create makes.
+            core.infinite.infvertex1 = NULL_ROW;
+            core.infinite.infvertex2 = NULL_ROW;
+            core.infinite.infvertex3 = NULL_ROW;
+            if behavior.usesegments {
+                // C: m->checksegments = 1 (triangle_api.c:311-313). Load
+                // does NOT call formskeleton: the segments arrive through
+                // reconstruct itself, only the flag flips here.
+                core.phase.checksegments = true;
+            }
+            if behavior.poly && core.triangles.live_count() > 0 {
+                // C: the m->holes / m->regions stores (triangle_api.c:
+                // 315-317): the counts of the input lists, kept for the
+                // writers exactly like C keeps them.
+                core.input.holes = input.holes.len() as i32;
+                core.input.regions = input.regions.len() as i32;
+            } else {
+                // C: without a PSLG there can be no holes or regional
+                // attributes; zeroed to avoid an accidental free() later
+                // (triangle_api.c:318-324; the owned input makes the free
+                // impossible, the zero stores stay verbatim).
+                core.input.holes = 0;
+                core.input.regions = 0;
+            }
+            // C: the m->edges writer (triangle_api.c:326-327).
+            core.sizes.edges = (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
+            // C: return status (triangle_api.c:329). No delaunay, no
+            // carveholes, no enforcequality here: the load stops after the
+            // edges writer; Mesh::refine owns the quality pass, and the
+            // CLI calls both in C's order (main.c:44-52).
+            Ok(())
+        })
     }
 }
 
@@ -431,13 +509,14 @@ impl Mesh {
     /// the gate (triangle_api.c:354-355, the (3 * items + hullsize)
     /// / 2 arithmetic).
     pub fn refine(&mut self) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        if behavior.quality && core.triangles.live_count() > 0 {
-            crate::algorithm::refine::enforce_quality(&mut core, &behavior)?;
-            core.edges = (3 * core.triangles.live_count() as i64 + core.hullsize) / 2;
-        }
-        Ok(())
+        Self::with_core_mut(self, |behavior, mut core| {
+            if behavior.quality && core.triangles.live_count() > 0 {
+                crate::algorithm::refine::enforce_quality(&mut core, behavior)?;
+                core.sizes.edges =
+                    (3 * core.triangles.live_count() as i64 + core.sizes.hullsize) / 2;
+            }
+            Ok(())
+        })
     }
 
     /// triangle_mesh_copy (triangle_api.c:362-428): the marshalled
@@ -457,73 +536,73 @@ impl Mesh {
     /// they stay derivable (the edge list carries its own length,
     /// the segment list likewise).
     pub fn output(&self, edges: bool, neighbors: bool) -> Result<MeshOutput, Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        // C: the count stores (triangle_api.c:377-391).
-        let mut out = MeshOutput {
-            attributes_per_point: core.nextras as usize,
-            // C: numberofcorners (triangle_api.c:384).
-            corners: ((behavior.order + 1) * (behavior.order + 2) / 2) as usize,
-            attributes_per_element: core.eextras as usize,
-            ..MeshOutput::default()
-        };
-        // C: writenodes (triangle_api.c:393-395), the numbering
-        // writer (it writes the vertex numbers over the marks,
-        // triangle.c:7823).
-        crate::io::marshal::write_nodes(
-            &mut core,
-            &behavior,
-            &mut out.points,
-            &mut out.point_attributes,
-            &mut out.point_markers,
-        )?;
-        // C: always write elements (triangle_api.c:397-398).
-        crate::io::marshal::write_elements(
-            &mut core,
-            &behavior,
-            &mut out.elements,
-            &mut out.element_attributes,
-        )?;
-        // C: the poly || convex gate (triangle_api.c:400-402): the -c
-        // switch causes a PSLG to be written even if none was read.
-        if behavior.poly || behavior.convex {
-            crate::io::marshal::write_poly(
+        Self::with_core_mut(self, |behavior, mut core| {
+            // C: the count stores (triangle_api.c:377-391).
+            let mut out = MeshOutput {
+                attributes_per_point: core.input.nextras as usize,
+                // C: numberofcorners (triangle_api.c:384).
+                corners: ((behavior.order + 1) * (behavior.order + 2) / 2) as usize,
+                attributes_per_element: core.input.eextras as usize,
+                ..MeshOutput::default()
+            };
+            // C: writenodes (triangle_api.c:393-395), the numbering
+            // writer (it writes the vertex numbers over the marks,
+            // triangle.c:7823).
+            crate::io::marshal::write_nodes(
                 &mut core,
-                &behavior,
-                &mut out.segments,
-                &mut out.segment_markers,
+                behavior,
+                &mut out.points,
+                &mut out.point_attributes,
+                &mut out.point_markers,
             )?;
-            // C: the m->holes / m->regions stores (triangle_api.c:
-            // 404-405).
-            out.number_of_holes = core.holes as usize;
-            out.number_of_regions = core.regions as usize;
-            // C: the -p arm is the commented-out input passthrough
-            // (triangle_api.c:406-408, upstream's own TODO) and the
-            // !poly arm NULLs the lists (409-412); the owned lists
-            // stay empty in both arms, exactly the C shape.
-        }
-        // C: the edges gate (triangle_api.c:415-417).
-        if edges {
-            crate::io::marshal::write_edges(
+            // C: always write elements (triangle_api.c:397-398).
+            crate::io::marshal::write_elements(
                 &mut core,
-                &behavior,
-                &mut out.edges,
-                &mut out.edge_markers,
+                behavior,
+                &mut out.elements,
+                &mut out.element_attributes,
             )?;
-        }
-        // C: the neighbors gate (triangle_api.c:419-421).
-        if neighbors {
-            crate::io::marshal::write_neighbors(&mut core, &behavior, &mut out.neighbors)?;
-        }
-        // C: the pointmarker restore (triangle_api.c:423-425), gated
-        // on the marker list existing: writenodes wrote the vertex
-        // numbers over the marks and the original markers left in
-        // the list, so they go back exactly here (-B leaves the
-        // list empty and the numbers on the marks, C's NULL arm).
-        if !out.point_markers.is_empty() {
-            crate::input::restore_point_markers(&mut core, &behavior, &out.point_markers);
-        }
-        Ok(out)
+            // C: the poly || convex gate (triangle_api.c:400-402): the -c
+            // switch causes a PSLG to be written even if none was read.
+            if behavior.poly || behavior.convex {
+                crate::io::marshal::write_poly(
+                    &mut core,
+                    behavior,
+                    &mut out.segments,
+                    &mut out.segment_markers,
+                )?;
+                // C: the m->holes / m->regions stores (triangle_api.c:
+                // 404-405).
+                out.number_of_holes = core.input.holes as usize;
+                out.number_of_regions = core.input.regions as usize;
+                // C: the -p arm is the commented-out input passthrough
+                // (triangle_api.c:406-408, upstream's own TODO) and the
+                // !poly arm NULLs the lists (409-412); the owned lists
+                // stay empty in both arms, exactly the C shape.
+            }
+            // C: the edges gate (triangle_api.c:415-417).
+            if edges {
+                crate::io::marshal::write_edges(
+                    &mut core,
+                    behavior,
+                    &mut out.edges,
+                    &mut out.edge_markers,
+                )?;
+            }
+            // C: the neighbors gate (triangle_api.c:419-421).
+            if neighbors {
+                crate::io::marshal::write_neighbors(&mut core, behavior, &mut out.neighbors)?;
+            }
+            // C: the pointmarker restore (triangle_api.c:423-425), gated
+            // on the marker list existing: writenodes wrote the vertex
+            // numbers over the marks and the original markers left in
+            // the list, so they go back exactly here (-B leaves the
+            // list empty and the numbers on the marks, C's NULL arm).
+            if !out.point_markers.is_empty() {
+                crate::input::restore_point_markers(&mut core, behavior, &out.point_markers);
+            }
+            Ok(out)
+        })
     }
 
     // ------------------------------------------------------------------
@@ -537,16 +616,16 @@ impl Mesh {
 
     /// triangle_write_nodes (triangle_api.c:437-445).
     pub fn write_nodes(&self, w: &mut dyn std::io::Write) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_nodes(&mut core, &behavior, w).map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_nodes(&mut core, behavior, w).map_err(Error::Io)
+        })
     }
 
     /// triangle_write_elements (triangle_api.c:446-454).
     pub fn write_elements(&self, w: &mut dyn std::io::Write) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_elements(&mut core, &behavior, w).map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_elements(&mut core, behavior, w).map_err(Error::Io)
+        })
     }
 
     /// triangle_write_poly (triangle_api.c:455-465): C's holelist /
@@ -558,31 +637,31 @@ impl Mesh {
         holelist: &[Hole],
         regionlist: &[Region],
     ) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_poly(&mut core, &behavior, w, holelist, regionlist)
-            .map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_poly(&mut core, behavior, w, holelist, regionlist)
+                .map_err(Error::Io)
+        })
     }
 
     /// triangle_write_edges (triangle_api.c:466-474).
     pub fn write_edges(&self, w: &mut dyn std::io::Write) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_edges(&mut core, &behavior, w).map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_edges(&mut core, behavior, w).map_err(Error::Io)
+        })
     }
 
     /// triangle_write_neighbors (triangle_api.c:475-483).
     pub fn write_neighbors(&self, w: &mut dyn std::io::Write) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_neighbors(&mut core, &behavior, w).map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_neighbors(&mut core, behavior, w).map_err(Error::Io)
+        })
     }
 
     /// triangle_write_eps (triangle_api.c:484-492).
     pub fn write_eps(&self, w: &mut dyn std::io::Write) -> Result<(), Error> {
-        let behavior = self.behavior.borrow();
-        let mut core = self.core.borrow_mut();
-        crate::io::marshal::file_write_eps(&mut core, &behavior, w).map_err(Error::Io)
+        Self::with_core_mut(self, |behavior, mut core| {
+            crate::io::marshal::file_write_eps(&mut core, behavior, w).map_err(Error::Io)
+        })
     }
 
     /// triangle_mesh_statistics (triangle_api.c:111). The mirror of
@@ -591,32 +670,32 @@ impl Mesh {
     /// and the bounds; the port reads the landed core fields (the pool
     /// live counts are C items, the counters landed with the core).
     pub fn statistics(&self) -> Statistics {
-        let m = self.core.borrow();
-        let b = self.behavior.borrow();
-        Statistics {
-            vertices: m.vertices.live_count() as usize,
-            undeads: m.undeads as usize,
-            triangles: m.triangles.live_count() as usize,
-            hullsize: m.hullsize as usize,
-            // C's writer of m->edges is (3 * triangles.items +
-            // hullsize) / 2, computed in the
-            // triangle_mesh_create/load_mesh/refine entry points
-            // (triangle_api.c:252-253, 326-327, 354-355). All three
-            // writers are landed (Mesh::create, Mesh::load,
-            // Mesh::refine).
-            edges: m.edges as usize,
-            subsegs: if b.poly || b.refine {
-                m.subsegs.live_count() as usize
-            } else {
-                0
-            },
-            bounds: BoundingBox {
-                xmin: m.xmin,
-                ymin: m.ymin,
-                xmax: m.xmax,
-                ymax: m.ymax,
-            },
-        }
+        Self::with_parts(self, |behavior, core| {
+            Statistics {
+                vertices: core.vertices.live_count() as usize,
+                undeads: core.sizes.undeads as usize,
+                triangles: core.triangles.live_count() as usize,
+                hullsize: core.sizes.hullsize as usize,
+                // C's writer of m->edges is (3 * triangles.items +
+                // hullsize) / 2, computed in the
+                // triangle_mesh_create/load_mesh/refine entry points
+                // (triangle_api.c:252-253, 326-327, 354-355). All three
+                // writers are landed (Mesh::create, Mesh::load,
+                // Mesh::refine).
+                edges: core.sizes.edges as usize,
+                subsegs: if behavior.poly || behavior.refine {
+                    core.subsegs.live_count() as usize
+                } else {
+                    0
+                },
+                bounds: BoundingBox {
+                    xmin: core.bounds.xmin,
+                    ymin: core.bounds.ymin,
+                    xmax: core.bounds.xmax,
+                    ymax: core.bounds.ymax,
+                },
+            }
+        })
     }
 
     /// triangle_mesh_quality (triangle_api.c:102): the failure-free
@@ -624,11 +703,11 @@ impl Mesh {
     /// transliteration (the exact-predicate counters advance exactly
     /// like the C call's side effects).
     pub fn quality(&self) -> Result<Quality, Error> {
-        let mut q = Quality::default();
-        let mut core = self.core.borrow_mut();
-        let b = self.behavior.borrow();
-        crate::algorithm::quality::quality_statistics(&mut core, &b, &mut q);
-        Ok(q)
+        Self::with_core_mut(self, |behavior, mut core| {
+            let mut q = Quality::default();
+            crate::algorithm::quality::quality_statistics(&mut core, behavior, &mut q);
+            Ok(q)
+        })
     }
 
     /// triangle_check_mesh (triangle_api.c:163): the failure count of
@@ -636,17 +715,17 @@ impl Mesh {
     /// landed 1:1 transliteration; the noexact save/restore runs
     /// exactly like C's inside the call.
     pub fn check_mesh(&self) -> usize {
-        let mut core = self.core.borrow_mut();
-        let mut behavior = self.behavior.borrow_mut();
-        crate::algorithm::quality::check_mesh(&mut core, &mut behavior) as usize
+        Self::with_parts_mut(self, |behavior, mut core| {
+            crate::algorithm::quality::check_mesh(&mut core, behavior) as usize
+        })
     }
 
     /// triangle_check_delaunay (triangle_api.c:172): the failure count
     /// of checkdelaunay. Wired to the landed 1:1 transliteration.
     pub fn check_delaunay(&self) -> usize {
-        let mut core = self.core.borrow_mut();
-        let mut behavior = self.behavior.borrow_mut();
-        crate::algorithm::quality::check_delaunay(&mut core, &mut behavior) as usize
+        Self::with_parts_mut(self, |behavior, mut core| {
+            crate::algorithm::quality::check_delaunay(&mut core, behavior) as usize
+        })
     }
 
     /// triangle_memory (triangle_api.c:143): the mirror of C's
@@ -657,126 +736,191 @@ impl Mesh {
         fn pool_bytes(p: &WordPool) -> usize {
             p.high_water() as usize * p.stride() as usize * 8
         }
-        let m = self.core.borrow();
-        pool_bytes(&m.vertices)
-            + pool_bytes(&m.triangles)
-            + pool_bytes(&m.subsegs)
-            + pool_bytes(&m.viri)
-            + m.badsubsegs.pool_bytes()
-            + m.badtriangles.pool_bytes()
-            + pool_bytes(&m.flipstackers)
-            + pool_bytes(&m.splaynodes)
+        Self::with_parts(self, |_behavior, core| {
+            pool_bytes(&core.vertices)
+                + pool_bytes(&core.triangles)
+                + pool_bytes(&core.subsegs)
+                + pool_bytes(&core.viri)
+                + core.badsubsegs.pool_bytes()
+                + core.badtriangles.pool_bytes()
+                + pool_bytes(&core.flipstackers)
+                + pool_bytes(&core.splaynodes)
+        })
     }
 }
 
 // The read wrappers of triangle_api.c (493-555): C opens the file
 // ("r"), runs the reader, closes it, and answers TRI_FILE_OPEN when
-// fopen returned NULL. The port wraps File::open's error in Error::Io
-// (it carries the real io::Error, richer than C's bare code; D31's
-// equivalence class). Since the interchange-crate extraction (ADR
-// 0006, issue #70) the readers live in triangle-io over neutral
-// types; the seam below converts the parsed files into MeshInput and
-// maps triangle-io's errors back onto this crate's unchanged public
-// variants: TRI_FILE_READ (a fgets NULL) is Error::Io with the same
-// io::Error payload the stage-1 funnel arm carried, and the raw -1
-// TODO failures are Error::Input with the funnel arm's exact
-// TRI_FAILURE payload (they are malformed-input failures - C's own
-// TODO texts say so; the mapping was justified in the I/O-phase PR
-// body).
+// fopen returned NULL. The port's read surface is two-layered since
+// the reader sink rung (ADR 0008): the public sink forms (the
+// read_*_from twins below) take the already open stream - the
+// read-side twin of the write side's six writer sinks, so in-memory
+// bytes (Cursor, sockets, pipes) feed the readers exactly like the
+// writers - and run one call into the intake seam (io/intake.rs,
+// issue #78), the one deep module behind the four readers, owning
+// the parse-plus-convert work and the triangle-io error mapping,
+// the neutral triangle-io types invisible at its interface. The
+// filename forms are thin adapters over the sink forms: File::open
+// (its error wraps into Error::Io, carrying the real io::Error,
+// richer than C's bare code; D31's equivalence class) plus one
+// delegation - no parse logic lives in the adapters. TRI_FILE_READ
+// (a fgets NULL) surfaces as Error::Io with the same io::Error
+// payload and the raw -1 TODO failures as Error::Input with the
+// funnel arm's exact TRI_FAILURE payload (the issue #70 mapping,
+// owned by intake.rs); the public error surface is unchanged.
 
-/// The triangle-io error conversion at the read seam: Error::Read
-/// (TRI_FILE_READ, a fgets NULL) carries into Error::Io unchanged,
-/// Error::Input (the raw -1 TODO returns) into Error::Input with the
-/// same payload - the public error surface is identical to the
-/// pre-extraction readers (issue #70).
-fn io_error(e: triangle_io::Error) -> Error {
-    match e {
-        triangle_io::Error::Read(err) => Error::Io(err),
-        triangle_io::Error::Input(msg) => Error::Input(msg),
-    }
-}
-
-/// The seam conversion of a parsed .node section into the owned
-/// MeshInput (file_readnodes_internal's fill, triangle_io.c:432-546):
-/// the lists append exactly like C's pushes, the attribute count
-/// overwrites where C's store sits (491), and the poly zero-count
-/// arm clears the points (472-477) without touching the attribute
-/// count - the parser reports the arm in NodeFile::separate_file.
-fn load_nodes(io: &mut MeshInput, nodes: &triangle_io::NodeFile) {
-    if nodes.separate_file {
-        io.points.clear();
-        return;
-    }
-    io.attributes_per_point = nodes.attributes_per_point.max(0) as usize;
-    io.points
-        .extend(nodes.points.iter().map(|p| Point2 { x: p.x, y: p.y }));
-    io.point_attributes
-        .extend_from_slice(&nodes.point_attributes);
-    io.point_markers.extend_from_slice(&nodes.point_markers);
-}
-
-/// triangle_read_nodes (triangle_api.c:493-508).
+/// triangle_read_nodes (triangle_api.c:493-508). The filename form:
+/// the thin adapter over the sink form below (ADR 0008) - the open
+/// (C's fopen, TRI_FILE_OPEN on NULL) is its only own responsibility,
+/// everything after is the sink form's delegation into the intake
+/// seam.
 pub fn read_nodes(
     nodefilename: &str,
     io: &mut MeshInput,
     firstnode: &mut i32,
 ) -> Result<(), Error> {
-    let file = std::fs::File::open(nodefilename).map_err(Error::Io)?;
-    let nodes = triangle_io::read_node_file(file).map_err(io_error)?;
-    load_nodes(io, &nodes);
-    *firstnode = nodes.first_number;
-    Ok(())
+    let mut file = std::fs::File::open(nodefilename).map_err(Error::Io)?;
+    read_nodes_from(&mut file, io, firstnode)
 }
 
-/// triangle_read_poly (triangle_api.c:509-523).
+/// The sink form of triangle_read_nodes (triangle_api.c:493-508):
+/// the C function opens the file and answers TRI_FILE_OPEN when
+/// fopen returned NULL; this form receives the already open stream -
+/// the read-side twin of the write side's writer sinks - and runs
+/// the identical parse-and-convert through the intake seam
+/// (io/intake.rs). The asserted values are pinned by construction,
+/// never via the C oracle; the example is feature-independent (no
+/// acute-gated calls), so both feature settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"3 2 0 0\n0 0.0 0.0\n1 1.0 0.0\n2 0.0 1.0\n";
+/// let mut input = MeshInput::default();
+/// let mut firstnode = -1;
+/// triangle::api::read_nodes_from(
+///     &mut std::io::Cursor::new(src),
+///     &mut input,
+///     &mut firstnode,
+/// )
+/// .expect("read_nodes_from");
+/// assert_eq!(input.points.len(), 3);
+/// assert_eq!(input.points[2].x, 0.0);
+/// assert_eq!(input.points[2].y, 1.0);
+/// assert_eq!(input.attributes_per_point, 0);
+/// assert_eq!(firstnode, 0);
+/// ```
+pub fn read_nodes_from(
+    r: &mut dyn std::io::Read,
+    io: &mut MeshInput,
+    firstnode: &mut i32,
+) -> Result<(), Error> {
+    crate::io::intake::read_nodes(r, io, firstnode)
+}
+
+/// triangle_read_poly (triangle_api.c:509-523). The filename form:
+/// the thin adapter over the sink form below (ADR 0008).
 pub fn read_poly(polyfilename: &str, io: &mut MeshInput, firstnode: &mut i32) -> Result<(), Error> {
-    let file = std::fs::File::open(polyfilename).map_err(Error::Io)?;
-    let poly = triangle_io::read_poly_file(file).map_err(io_error)?;
-    load_nodes(io, &poly.nodes);
-    if !poly.nodes.separate_file {
-        *firstnode = poly.nodes.first_number;
-    }
-    io.segments.extend(poly.segments.iter());
-    io.segment_markers.extend(poly.segment_markers.iter());
-    io.holes
-        .extend(poly.holes.iter().map(|h| Hole { x: h.x, y: h.y }));
-    io.regions.extend(poly.regions.iter().map(|r| Region {
-        x: r.x,
-        y: r.y,
-        attribute: r.attribute,
-        max_area: r.max_area,
-    }));
-    Ok(())
+    let mut file = std::fs::File::open(polyfilename).map_err(Error::Io)?;
+    read_poly_from(&mut file, io, firstnode)
 }
 
-/// triangle_read_elements (triangle_api.c:525-539).
+/// The sink form of triangle_read_poly (triangle_api.c:509-523):
+/// the C function opens the file; this form receives the already
+/// open stream - the read-side twin of the write side's writer
+/// sinks - and runs the identical parse-and-convert through the
+/// intake seam (io/intake.rs). The asserted values are pinned by
+/// construction, never via the C oracle; the example is
+/// feature-independent (no acute-gated calls), so both feature
+/// settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"3 2 0 0\n1 0.0 0.0\n2 1.0 0.0\n3 0.0 1.0\n3 0\n1 1 2\n2 2 3\n3 3 1\n1\n1 0.5 0.5\n0\n";
+/// let mut input = MeshInput::default();
+/// let mut firstnode = -1;
+/// triangle::api::read_poly_from(&mut std::io::Cursor::new(src), &mut input, &mut firstnode)
+///     .expect("read_poly_from");
+/// assert_eq!(input.points.len(), 3);
+/// assert_eq!(input.segments, vec![[1, 2], [2, 3], [3, 1]]);
+/// // the zero marker flag reads no markers, so the list stays empty
+/// assert!(input.segment_markers.is_empty());
+/// assert_eq!(input.holes.len(), 1);
+/// assert_eq!(input.holes[0].x, 0.5);
+/// assert_eq!(input.holes[0].y, 0.5);
+/// assert_eq!(firstnode, 1);
+/// ```
+pub fn read_poly_from(
+    r: &mut dyn std::io::Read,
+    io: &mut MeshInput,
+    firstnode: &mut i32,
+) -> Result<(), Error> {
+    crate::io::intake::read_poly(r, io, firstnode)
+}
+
+/// triangle_read_elements (triangle_api.c:525-539). The filename
+/// form: the thin adapter over the sink form below (ADR 0008).
 pub fn read_elements(elefilename: &str, io: &mut MeshInput) -> Result<(), Error> {
-    let file = std::fs::File::open(elefilename).map_err(Error::Io)?;
-    let ele = triangle_io::read_ele_file(file).map_err(io_error)?;
-    // C: numberofcorners is pinned to 3 (triangle_io.c:769).
-    io.corners_per_element = ele.corners_per_element;
-    io.attributes_per_element = ele.attributes_per_element.max(0) as usize;
-    io.elements.extend_from_slice(&ele.elements);
-    io.element_attributes
-        .extend_from_slice(&ele.element_attributes);
-    Ok(())
+    let mut file = std::fs::File::open(elefilename).map_err(Error::Io)?;
+    read_elements_from(&mut file, io)
 }
 
-/// triangle_read_area (triangle_api.c:541-555).
+/// The sink form of triangle_read_elements (triangle_api.c:525-539):
+/// the C function opens the file; this form receives the already
+/// open stream - the read-side twin of the write side's writer
+/// sinks - and runs the identical parse-and-convert through the
+/// intake seam (io/intake.rs). The asserted values are pinned by
+/// construction, never via the C oracle; the example is
+/// feature-independent (no acute-gated calls), so both feature
+/// settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let src = b"2 3 0\n1 0 1 2\n2 1 2 3\n";
+/// let mut input = MeshInput::default();
+/// triangle::api::read_elements_from(&mut std::io::Cursor::new(src), &mut input)
+///     .expect("read_elements_from");
+/// assert_eq!(input.corners_per_element, 3);
+/// assert_eq!(input.elements, vec![0, 1, 2, 1, 2, 3]);
+/// assert_eq!(input.attributes_per_element, 0);
+/// ```
+pub fn read_elements_from(r: &mut dyn std::io::Read, io: &mut MeshInput) -> Result<(), Error> {
+    crate::io::intake::read_elements(r, io)
+}
+
+/// triangle_read_area (triangle_api.c:541-555). The filename form:
+/// the thin adapter over the sink form below (ADR 0008).
 pub fn read_area(areafilename: &str, io: &mut MeshInput) -> Result<(), Error> {
-    // C reads io->numberoftriangles, which file_readelements set
-    // from the .ele header; the owned list derives it
-    // (corners_per_element is pinned to 3 there, 0 on a fresh
-    // input).
-    let numelements = io
-        .elements
-        .len()
-        .checked_div(io.corners_per_element.max(1))
-        .unwrap_or(0);
-    let file = std::fs::File::open(areafilename).map_err(Error::Io)?;
-    let area = triangle_io::read_area_file(file, numelements).map_err(io_error)?;
-    io.triangle_areas.extend(area.areas.iter());
-    Ok(())
+    let mut file = std::fs::File::open(areafilename).map_err(Error::Io)?;
+    read_area_from(&mut file, io)
+}
+
+/// The sink form of triangle_read_area (triangle_api.c:541-555): the
+/// C function opens the file; this form receives the already open
+/// stream - the read-side twin of the write side's writer sinks -
+/// and runs the identical parse-and-convert through the intake seam
+/// (io/intake.rs). Like C, which reads io->numberoftriangles that
+/// the .ele read set, the .ele fill has to precede the .area read.
+/// The asserted values are pinned by construction, never via the C
+/// oracle; the example is feature-independent (no acute-gated
+/// calls), so both feature settings run it.
+///
+/// ```
+/// use triangle::MeshInput;
+///
+/// let elements = b"2 3 0\n1 0 1 2\n2 1 2 3\n";
+/// let areas = b"2\n1 0.25\n2\n";
+/// let mut input = MeshInput::default();
+/// triangle::api::read_elements_from(&mut std::io::Cursor::new(elements), &mut input)
+///     .expect("read_elements_from");
+/// triangle::api::read_area_from(&mut std::io::Cursor::new(areas), &mut input)
+///     .expect("read_area_from");
+/// assert_eq!(input.triangle_areas, vec![0.25, -1.0]);
+/// ```
+pub fn read_area_from(r: &mut dyn std::io::Read, io: &mut MeshInput) -> Result<(), Error> {
+    crate::io::intake::read_area(r, io)
 }
 
 #[cfg(test)]
@@ -784,6 +928,7 @@ mod tests {
     use super::*;
     use crate::input::{Hole, Region};
     use crate::options::Behavior;
+    use std::io::Cursor;
 
     fn empty_input() -> MeshInput {
         MeshInput::default()
@@ -987,9 +1132,9 @@ mod tests {
         assert_eq!(s.edges, 5);
         {
             let core = loaded.core.borrow();
-            assert!(core.checksegments);
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert!(core.phase.checksegments);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
         // The reconstructed triangle set is the base's: reconstruct
         // reads the .ele list, so the relifted corner triples match
@@ -1051,8 +1196,8 @@ mod tests {
         let loaded = Mesh::load_mesh(opts, &input).expect("pr load");
         {
             let core = loaded.core.borrow();
-            assert_eq!(core.holes, 1);
-            assert_eq!(core.regions, 1);
+            assert_eq!(core.input.holes, 1);
+            assert_eq!(core.input.regions, 1);
         }
     }
 
@@ -1079,8 +1224,8 @@ mod tests {
         let loaded = Mesh::load_mesh(opts, &input).expect("r load");
         {
             let core = loaded.core.borrow();
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
     }
 
@@ -1331,9 +1476,9 @@ mod tests {
         assert_eq!(s.subsegs, 3);
         {
             let core = mesh.core.borrow();
-            assert!(core.checksegments);
-            assert_eq!(core.holes, 0);
-            assert_eq!(core.regions, 0);
+            assert!(core.phase.checksegments);
+            assert_eq!(core.input.holes, 0);
+            assert_eq!(core.input.regions, 0);
         }
     }
 
@@ -1365,8 +1510,8 @@ mod tests {
         let mesh = triangulate(opts, &input).expect("holed square create");
         {
             let core = mesh.core.borrow();
-            assert_eq!(core.holes, 1);
-            assert_eq!(core.regions, 1);
+            assert_eq!(core.input.holes, 1);
+            assert_eq!(core.input.regions, 1);
         }
     }
 
@@ -1536,5 +1681,157 @@ mod tests {
         assert_eq!(core.vx_mark(v1), 1);
         assert_eq!(core.vx_mark(v2), 2);
         assert_eq!(core.vx_mark(v3), 3);
+    }
+
+    // ------------------------------------------------------------------
+    // The reader sink rung (ADR 0008): the adapter invariant - the
+    // same bytes once written to a temp file and read through the
+    // filename adapter, once fed through the sink form over a
+    // Cursor, produce identical MeshInput state, asserted field by
+    // field (MeshInput does not derive PartialEq). Pinned by
+    // construction, never via the C oracle. std-only machinery: a
+    // unique path under std::env::temp_dir() (process id suffix),
+    // removed at the end of each test, zero new dependencies.
+    // Nightly Miri runs an fs sandbox (std::fs::write is
+    // unsupported under isolation), so exactly these four tests
+    // carry #[cfg(not(miri))]; the sink forms doc tests stay
+    // unguarded.
+    // ------------------------------------------------------------------
+
+    /// The unique temp path of one adapter-invariant test.
+    fn temp_input_path(extension: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "triangle-read-sink-{}.{extension}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn nodes_filename_adapter_matches_the_sink_form() {
+        // The .node bytes: three vertices, one attribute, markers.
+        let src = "3 2 1 1\n\
+                   1 0.0 0.0 7.0 5\n\
+                   2 1.0 0.0 8.0 0\n\
+                   3 0.0 1.0 9.0 -3\n";
+        let path = temp_input_path("node");
+        std::fs::write(&path, src).expect("temp .node write");
+        let mut via_file = MeshInput::default();
+        let mut first_via_file = -1;
+        read_nodes(
+            path.to_str().expect("temp path is utf-8"),
+            &mut via_file,
+            &mut first_via_file,
+        )
+        .expect("read_nodes");
+        let mut via_sink = MeshInput::default();
+        let mut first_via_sink = -1;
+        read_nodes_from(
+            &mut Cursor::new(src.as_bytes()),
+            &mut via_sink,
+            &mut first_via_sink,
+        )
+        .expect("read_nodes_from");
+        std::fs::remove_file(&path).expect("temp .node cleanup");
+        assert_eq!(via_file.points, via_sink.points);
+        assert_eq!(via_file.point_attributes, via_sink.point_attributes);
+        assert_eq!(via_file.point_markers, via_sink.point_markers);
+        assert_eq!(via_file.attributes_per_point, via_sink.attributes_per_point);
+        assert_eq!(first_via_file, first_via_sink);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn poly_filename_adapter_matches_the_sink_form() {
+        // The .poly bytes: an embedded three-vertex section with
+        // markers, three segments with markers, one hole, no
+        // regions.
+        let src = "3 2 0 1\n\
+                   1 0.0 0.0 5\n\
+                   2 1.0 0.0 6\n\
+                   3 0.0 1.0 7\n\
+                   3 1\n\
+                   1 1 2 3\n\
+                   2 2 3 4\n\
+                   3 3 1 5\n\
+                   1\n\
+                   1 0.5 0.5\n\
+                   0\n";
+        let path = temp_input_path("poly");
+        std::fs::write(&path, src).expect("temp .poly write");
+        let mut via_file = MeshInput::default();
+        let mut first_via_file = -1;
+        read_poly(
+            path.to_str().expect("temp path is utf-8"),
+            &mut via_file,
+            &mut first_via_file,
+        )
+        .expect("read_poly");
+        let mut via_sink = MeshInput::default();
+        let mut first_via_sink = -1;
+        read_poly_from(
+            &mut Cursor::new(src.as_bytes()),
+            &mut via_sink,
+            &mut first_via_sink,
+        )
+        .expect("read_poly_from");
+        std::fs::remove_file(&path).expect("temp .poly cleanup");
+        assert_eq!(via_file.points, via_sink.points);
+        assert_eq!(via_file.point_markers, via_sink.point_markers);
+        assert_eq!(via_file.segments, via_sink.segments);
+        assert_eq!(via_file.segment_markers, via_sink.segment_markers);
+        assert_eq!(via_file.holes, via_sink.holes);
+        assert_eq!(via_file.regions, via_sink.regions);
+        assert_eq!(first_via_file, first_via_sink);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn elements_filename_adapter_matches_the_sink_form() {
+        // The .ele bytes: two triangles, three corners each, one
+        // attribute per element.
+        let src = "2 3 1\n1 0 1 2 7.5\n2 1 2 3 -8.0\n";
+        let path = temp_input_path("ele");
+        std::fs::write(&path, src).expect("temp .ele write");
+        let mut via_file = MeshInput::default();
+        read_elements(path.to_str().expect("temp path is utf-8"), &mut via_file)
+            .expect("read_elements");
+        let mut via_sink = MeshInput::default();
+        read_elements_from(&mut Cursor::new(src.as_bytes()), &mut via_sink)
+            .expect("read_elements_from");
+        std::fs::remove_file(&path).expect("temp .ele cleanup");
+        assert_eq!(via_file.corners_per_element, via_sink.corners_per_element);
+        assert_eq!(
+            via_file.attributes_per_element,
+            via_sink.attributes_per_element
+        );
+        assert_eq!(via_file.elements, via_sink.elements);
+        assert_eq!(via_file.element_attributes, via_sink.element_attributes);
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn area_filename_adapter_matches_the_sink_form() {
+        // The .area bytes read after the .ele fill (the .ele reader
+        // set the element count and the corners pin, exactly where C
+        // reads io->numberoftriangles): the missing second area
+        // field stores -1.0 (triangle_io.c:865-867).
+        let elements = "2 3 0\n1 0 1 2\n2 1 2 3\n";
+        let areas = "2\n1 0.25\n2\n";
+        let path = temp_input_path("area");
+        std::fs::write(&path, areas).expect("temp .area write");
+        let mut via_file = MeshInput::default();
+        read_elements_from(&mut Cursor::new(elements.as_bytes()), &mut via_file)
+            .expect("read_elements_from");
+        read_area(path.to_str().expect("temp path is utf-8"), &mut via_file).expect("read_area");
+        let mut via_sink = MeshInput::default();
+        read_elements_from(&mut Cursor::new(elements.as_bytes()), &mut via_sink)
+            .expect("read_elements_from");
+        read_area_from(&mut Cursor::new(areas.as_bytes()), &mut via_sink).expect("read_area_from");
+        std::fs::remove_file(&path).expect("temp .area cleanup");
+        assert_eq!(via_file.elements, via_sink.elements);
+        assert_eq!(via_file.corners_per_element, via_sink.corners_per_element);
+        assert_eq!(via_file.triangle_areas, via_sink.triangle_areas);
+        assert_eq!(via_file.triangle_areas, vec![0.25, -1.0]);
     }
 }

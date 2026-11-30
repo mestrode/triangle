@@ -26,11 +26,6 @@
 //! - The statistics counters are the four struct-mesh longs
 //!   (triangle.h:538-546, i64 in the port), incremented here and zeroed
 //!   by Mesh::new.
-//!
-//! The blanket below silences ahead-of-use dead_code until the Delaunay /
-//! quality /construct modules that call these rows land; lift per
-//! consumer.
-#![allow(dead_code)]
 
 use crate::mesh::Mesh;
 use crate::options::Behavior;
@@ -49,6 +44,10 @@ struct PredConsts {
     /// Used to split REAL factors for exact multiplication (C splitter).
     splitter: f64,
     /// Floating-point machine epsilon (C epsilon).
+    #[allow(dead_code)] // C epsilon global (predicates.c:15): C's reads sit inside
+    // exactinit (predicates.c:220-229), where this port computes
+    // the bounds from the loop local; the stored field is the
+    // parity landing of the C global.
     epsilon: f64,
     resulterrbound: f64,
     ccwerrboundA: f64,
@@ -510,7 +509,7 @@ pub(crate) fn counterclockwise(
     pb: Vertex,
     pc: Vertex,
 ) -> f64 {
-    m.counterclockcount += 1;
+    m.tallies.counterclockcount += 1;
 
     let detleft = (pa[0] - pc[0]) * (pb[1] - pc[1]);
     let detright = (pa[1] - pc[1]) * (pb[0] - pc[0]);
@@ -1244,7 +1243,7 @@ pub(crate) fn incircle(
     pc: Vertex,
     pd: Vertex,
 ) -> f64 {
-    m.incirclecount += 1;
+    m.tallies.incirclecount += 1;
 
     let adx = pa[0] - pd[0];
     let bdx = pb[0] - pd[0];
@@ -1740,7 +1739,7 @@ pub(crate) fn orient3d(
     cheight: f64,
     dheight: f64,
 ) -> f64 {
-    m.orient3dcount += 1;
+    m.tallies.orient3dcount += 1;
 
     let adx = pa[0] - pd[0];
     let bdx = pb[0] - pd[0];
@@ -1832,7 +1831,7 @@ pub(crate) fn find_circumcenter(
     tapex: Vertex,
     offcenter: bool,
 ) -> (f64, f64, f64, f64) {
-    m.circumcentercount += 1;
+    m.tallies.circumcentercount += 1;
 
     // Compute the circumcenter of the triangle.
     let xdo = tdest[0] - torg[0];
@@ -1852,7 +1851,7 @@ pub(crate) fn find_circumcenter(
         // division by zero.
         denominator = 0.5 / counterclockwise(m, b, tdest, tapex, torg);
         // Don't count the above as an orientation test.
-        m.counterclockcount -= 1;
+        m.tallies.counterclockcount -= 1;
     }
     let mut dx = (yao * dodist - ydo * aodist) * denominator;
     let mut dy = (xdo * aodist - xao * dodist) * denominator;
@@ -2006,7 +2005,7 @@ mod tests {
             counterclockwise(&mut m, &b, v(0.0, 0.0), v(1.0, 1.0), v(2.0, 2.0)),
             0.0
         );
-        assert_eq!(m.counterclockcount, 3);
+        assert_eq!(m.tallies.counterclockcount, 3);
     }
 
     #[test]
@@ -2080,7 +2079,7 @@ mod tests {
             v(0.0, -1.0),
         );
         assert_eq!(d, 0.0);
-        assert_eq!(m.incirclecount, 3);
+        assert_eq!(m.tallies.incirclecount, 3);
     }
 
     #[test]
@@ -2099,7 +2098,7 @@ mod tests {
             orient3d(&mut m, &b, pa, pb, pc, pd, 0.0, 0.0, 0.0, 0.0),
             0.0
         );
-        assert_eq!(m.orient3dcount, 3);
+        assert_eq!(m.tallies.orient3dcount, 3);
     }
 
     #[test]
@@ -2116,8 +2115,8 @@ mod tests {
             v(5.0, 5.0),
         );
         assert!(r < 0.0);
-        assert_eq!(m.incirclecount, 1);
-        assert_eq!(m.orient3dcount, 0);
+        assert_eq!(m.tallies.incirclecount, 1);
+        assert_eq!(m.tallies.orient3dcount, 0);
 
         // weighted == 1: parabolic lift x^2 + y^2 - weight, orient3d.
         let mut m = test_mesh();
@@ -2131,8 +2130,8 @@ mod tests {
         let pd = [0.0, 0.0, 1.0];
         let r = nonregular(&mut m, &b, pa, pb, pc, pd);
         assert!(r > 0.0);
-        assert_eq!(m.incirclecount, 0);
-        assert_eq!(m.orient3dcount, 1);
+        assert_eq!(m.tallies.incirclecount, 0);
+        assert_eq!(m.tallies.orient3dcount, 1);
 
         // weighted == 2: heights straight from vertex[2] (-W).
         let mut m = test_mesh();
@@ -2140,7 +2139,7 @@ mod tests {
         b.weighted = 2;
         let r = nonregular(&mut m, &b, pa, pb, pc, pd);
         assert_eq!(r, 0.0);
-        assert_eq!(m.orient3dcount, 1);
+        assert_eq!(m.tallies.orient3dcount, 1);
     }
 
     #[test]
@@ -2155,8 +2154,8 @@ mod tests {
         assert_eq!(eta, 0.5);
         // One circumcenter computation; its internal counterclockwise
         // call was subtracted back out (C: m->counterclockcount--).
-        assert_eq!(m.circumcentercount, 1);
-        assert_eq!(m.counterclockcount, 0);
+        assert_eq!(m.tallies.circumcentercount, 1);
+        assert_eq!(m.tallies.counterclockcount, 0);
     }
 
     #[test]
@@ -2211,8 +2210,8 @@ mod tests {
             0.0,
             0.0,
         );
-        assert_eq!(m.counterclockcount, 1);
-        assert_eq!(m.incirclecount, 1);
-        assert_eq!(m.orient3dcount, 1);
+        assert_eq!(m.tallies.counterclockcount, 1);
+        assert_eq!(m.tallies.incirclecount, 1);
+        assert_eq!(m.tallies.orient3dcount, 1);
     }
 }

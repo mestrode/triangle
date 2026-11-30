@@ -8,12 +8,6 @@
 //! WordPool::block_base_id: first item of block 0 = the first fresh row id,
 //! plus the sample index (D4: ids replace the raw addresses; identical
 //! arithmetic).
-//!
-//! Stage-1 note: consumers of these functions are algorithm/algorithm/transform.rs (this PR:
-//! insertvertex) and later algorithm/segments.rs/algorithm/algorithm/refine.rs; the current call graph
-//! sits below not-yet-landed modules, so the blanket below silences the
-//! ahead-of-use dead_code and is removed as the remaining consumers land.
-#![allow(dead_code)]
 
 use crate::mesh::handles::{Otri, DUMMY_SUB, DUMMY_TRI};
 use crate::mesh::util::{random_below, vertex_coords};
@@ -135,7 +129,7 @@ pub(crate) fn precise_locate(
         *searchtri = backtracktri;
         m.sym_self(searchtri);
 
-        if m.checksegments && stopatsubsegment {
+        if m.phase.checksegments && stopatsubsegment {
             // Check for walking through a subsegment.
             let checkedge = m.tri_subseg(backtracktri);
             if checkedge.ss != DUMMY_SUB {
@@ -186,7 +180,7 @@ pub(crate) fn locate(
 
     // If a recently encountered triangle has been recorded and has not been
     //   deallocated, test it as a good starting point.
-    if let Some(recenttri) = m.recenttri {
+    if let Some(recenttri) = m.search.recenttri {
         if !m.is_dead_tri(recenttri.tri) {
             torg = m.org(recenttri);
             if m.vx_x(torg) == searchpoint.0 && m.vx_y(torg) == searchpoint.1 {
@@ -206,21 +200,24 @@ pub(crate) fn locate(
     //   the number of triangles in the mesh.  The next bit of code assumes
     //   that the number of triangles increases monotonically (or at least
     //   doesn't decrease enough to matter).
-    while SAMPLE_FACTOR * m.samples * m.samples * m.samples < m.triangles.live_count() as i64 {
-        m.samples += 1;
+    while SAMPLE_FACTOR * m.search.samples * m.search.samples * m.search.samples
+        < m.triangles.live_count() as i64
+    {
+        m.search.samples += 1;
     }
 
     // We'll draw ceiling(samples * TRIPERBLOCK / maxitems) random samples
     //   from each block of triangles (except the first)--until we meet the
     //   sample quota.  The ceiling means that blocks at the end might be
     //   neglected, but I don't care.
-    let samplesperblock = (m.samples * TRI_PER_BLOCK - 1) / m.triangles.high_water() as i64 + 1;
+    let samplesperblock =
+        (m.search.samples * TRI_PER_BLOCK - 1) / m.triangles.high_water() as i64 + 1;
     // We'll draw ceiling(samples * itemsfirstblock / maxitems) random samples
     //   from the first block of triangles.
-    let mut samplesleft = (m.samples * m.triangles.first_block_items() as i64 - 1)
+    let mut samplesleft = (m.search.samples * m.triangles.first_block_items() as i64 - 1)
         / m.triangles.high_water() as i64
         + 1;
-    let mut totalsamplesleft = m.samples;
+    let mut totalsamplesleft = m.search.samples;
     let mut population = m.triangles.first_block_items() as i64;
     let mut totalpopulation = m.triangles.high_water() as i64;
     // The block walk (C: sampleblock = (VOID **) *sampleblock); block 0 is
@@ -399,14 +396,14 @@ mod tests {
     fn locate_recenttri_short_circuits_on_the_recorded_vertex() {
         let (mut m, _center, outer, tris) = fan(6);
         // no recent triangle yet: recenttri is None at init
-        assert!(m.recenttri.is_none());
+        assert!(m.search.recenttri.is_none());
         // record the most recently encountered triangle: fan triangle 3 at
         // orient 1 has outer[3] as its origin
         let recent = Otri {
             tri: tris[3].tri,
             orient: 1,
         };
-        m.recenttri = Some(recent);
+        m.search.recenttri = Some(recent);
         let onv = (m.vx_x(outer[3]), m.vx_y(outer[3]));
         // a deliberately bad starting handle must not matter: the recenttri
         // branch wins before any walk
@@ -424,7 +421,7 @@ mod tests {
         // samples stays 1 (11 * 1^3 = 11 >= 6 triangles), and the per-block
         // quota (one total sample) cuts the sampler after a single draw
         let (mut m, _center, _outer, _tris) = fan(6);
-        assert_eq!(m.samples, 1);
+        assert_eq!(m.search.samples, 1);
         let seed_before = m.randomseed;
         let mut st = Otri { tri: 2, orient: 0 };
         locate(&mut m, &Behavior::default_form(), (0.0, 0.0), &mut st);

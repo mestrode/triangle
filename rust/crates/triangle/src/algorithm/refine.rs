@@ -49,12 +49,14 @@ pub(crate) fn tally_encroached_subsegs(m: &mut Mesh, b: &Behavior) -> Result<(),
 ///
 /// The only C call site sits in splittriangle's _DEBUG tail
 /// (triangle.c:7510), which the pinned oracle build compiles out; the
-/// port mirrors the compiled-out call (the tail keeps its branch shape),
-/// so the 1:1 body is ahead-of-use until the CLI stdout wiring calls it.
+/// port mirrors the compiled-out call (the tail keeps its branch shape
+/// with no call here, exactly like the measured C build).
 #[allow(dead_code)]
-// C-parity: the only call site (triangle.c:7510) is
+// parity-kept: the only C call site (triangle.c:7510) is
 // _DEBUG-gated and compiled out of the pinned oracle
-// build; the verbatim body awaits the CLI wiring.
+// build; no live caller in this fork's build, C's
+// included - the verbatim body is the parity landing
+// of C's own compiled-out function.
 #[allow(clippy::print_with_newline)] // C-parity: the two printfs verbatim (triangle.c:7156-7157)
 pub(crate) fn precision_error() {
     print!("Try increasing the area criterion and/or reducing the minimum\n");
@@ -204,7 +206,7 @@ pub(crate) fn split_encroached_subsegs(
                 let newvertex = m.vx_alloc()?;
                 // Interpolate its coordinate and attributes
                 // (triangle.c:7313).
-                for i in 0..(2 + m.nextras) as usize {
+                for i in 0..(2 + m.input.nextras) as usize {
                     m.vx_set_real(
                         newvertex,
                         i,
@@ -270,7 +272,7 @@ pub(crate) fn split_encroached_subsegs(
                     triflaws,
                     false,
                 )?;
-                if m.cyclefail {
+                if m.phase.cyclefail {
                     return Err(Error::SegmentRecovery(SegmentRecoveryKind::Cycle));
                 }
                 if (success != InsertVertexResult::SuccessfulVertex)
@@ -367,7 +369,7 @@ pub(crate) fn split_triangle(m: &mut Mesh, b: &Behavior, badtri: u32) -> Result<
                 // (D26), and the Oom of the deletevertex inside
                 // routes through From<Oom> for Error (D26's rung-2
                 // shape).
-                let (xi_v, eta_v) = crate::acute::find_new_sp_location(
+                let (xi_v, eta_v) = crate::acute::steiner::find_new_sp_location(
                     m, b, borg, bdest, bapex, newvertex, true, badotri,
                 )
                 .map_err(Error::from)?;
@@ -515,7 +517,7 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
         // Initialize the pool of recently flipped triangles
         // (triangle.c:7564).
         m.flip_restart();
-        m.checkquality = true;
+        m.phase.checkquality = true;
 
         while (m.badtriangles.live_count() > 0) && (m.steinerleft != 0) {
             // Fix one bad triangle by inserting a vertex at its
@@ -528,7 +530,7 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
                 None => break,
             };
             split_triangle(m, b, badtri)?;
-            if m.cyclefail {
+            if m.phase.cyclefail {
                 return Err(Error::SegmentRecovery(SegmentRecoveryKind::Cycle));
             }
             if m.badsubsegs.live_count() > 0 {
@@ -566,9 +568,6 @@ pub(crate) fn enforce_quality(m: &mut Mesh, b: &Behavior) -> Result<(), Error> {
 /// (triangle.c:7653) mirrors as the oracle address order (ADR 0003
 /// section 5's output-visible sites). Moved from just before C's Array
 /// I/O banner for cohesion with the quality stage that calls it.
-#[allow(dead_code)] // C-parity: the only call site is triangle_mesh_create
-                    // (triangle_api.c:256), which awaits the ioarrays phase;
-                    // the 1:1 body is ahead-of-use until that shell lands.
 pub(crate) fn high_order(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
     // The following line ensures that dead items in the pool of nodes
     // cannot be allocated for the extra nodes associated with high order
@@ -602,7 +601,7 @@ pub(crate) fn high_order(m: &mut Mesh, b: &Behavior) -> Result<(), Oom> {
                 // Create a new node in the middle of the edge.
                 // Interpolate its attributes (triangle.c:7656-7657).
                 let newvertex = m.vx_alloc()?;
-                for i in 0..(2 + m.nextras) as usize {
+                for i in 0..(2 + m.input.nextras) as usize {
                     m.vx_set_real(
                         newvertex,
                         i,
@@ -1115,7 +1114,7 @@ mod tests {
         // findNewSPLocation (triangle.c:7437), live since stage-1
         // acute C (#43). The REALLY BAD triangle ((0,0), (2,0),
         // (1,0.1)) has orientation 213, so the Ungor off-center
-        // prelude picks the same off-center point the acute.rs
+        // prelude picks the same off-center point the acute/steiner.rs
         // family test pins, the row stays allocated through the
         // call, and the insertion splits the lone hull triangle.
         let b = behavior_q(20.0);
